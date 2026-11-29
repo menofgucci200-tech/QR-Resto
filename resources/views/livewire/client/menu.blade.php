@@ -1,0 +1,206 @@
+@php
+    $seat = $this->seat;
+    $establishment = $seat->establishment;
+    $open = $establishment->acceptsOrders();
+@endphp
+<div class="mx-auto min-h-screen max-w-lg bg-white pb-28">
+    {{-- En-tête --}}
+    <header class="bg-brand-600 px-4 pt-5 pb-4 text-white">
+        <div class="flex items-start justify-between gap-3">
+            <div>
+                <h1 class="text-xl font-bold">{{ $establishment->name }}</h1>
+                @if ($establishment->address)<p class="text-sm text-brand-100">{{ $establishment->address }}</p>@endif
+            </div>
+            <span class="shrink-0 rounded-full bg-white/20 px-3 py-1 text-sm font-semibold">{{ $seat->label() }}</span>
+        </div>
+        @if ($this->activeOrdersCount > 0)
+            <a href="{{ route('client.orders', $token) }}" wire:navigate class="mt-3 flex items-center justify-between rounded-xl bg-white/15 px-3 py-2 text-sm font-medium">
+                <span>Suivre mes commandes en cours ({{ $this->activeOrdersCount }})</span><span>→</span>
+            </a>
+        @endif
+    </header>
+
+    @if (! $open)
+        <div class="m-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            L’établissement ne prend pas de commandes en ligne pour le moment. Vous pouvez consulter le menu.
+        </div>
+    @endif
+
+    @if ($step === 'menu')
+        {{-- Onglets des catégories --}}
+        <nav class="sticky top-0 z-10 flex gap-2 overflow-x-auto border-b border-gray-100 bg-white px-4 py-3">
+            @foreach ($this->categories as $category)
+                <a href="#cat-{{ $category->id }}" class="whitespace-nowrap rounded-full bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-700">{{ $category->name }}</a>
+            @endforeach
+        </nav>
+
+        @if ($flash)
+            <div wire:key="flash-{{ md5($flash.microtime()) }}" x-data="{ show: true }" x-init="setTimeout(() => show = false, 2000)" x-show="show" x-transition
+                 class="fixed inset-x-0 top-4 z-50 mx-auto w-fit rounded-full bg-gray-900 px-4 py-2 text-sm text-white shadow-lg">✓ {{ $flash }}</div>
+        @endif
+
+        @foreach ($this->categories as $category)
+            <section id="cat-{{ $category->id }}" class="scroll-mt-16 px-4 pt-5">
+                <h2 class="mb-2 text-lg font-bold">{{ $category->name }}</h2>
+                <div class="divide-y divide-gray-100">
+                    @foreach ($category->products as $product)
+                        <button type="button" wire:key="p-{{ $product->id }}" wire:click="openProduct({{ $product->id }})" @disabled(! $product->available || ! $open)
+                                class="flex w-full items-center gap-3 py-3 text-left {{ $product->available ? '' : 'opacity-50' }}">
+                            @if ($product->photoUrl())
+                                <img src="{{ $product->photoUrl() }}" alt="" loading="lazy" class="h-16 w-16 shrink-0 rounded-xl object-cover">
+                            @endif
+                            <div class="min-w-0 flex-1">
+                                <div class="font-semibold">{{ $product->name }}</div>
+                                @if ($product->description)<div class="line-clamp-2 text-sm text-gray-500">{{ $product->description }}</div>@endif
+                                <div class="mt-1 text-sm font-semibold text-brand-700">
+                                    @fcfa($product->price)
+                                    @unless ($product->available)<span class="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-medium text-gray-600">Épuisé</span>@endunless
+                                </div>
+                            </div>
+                            @if ($product->available && $open)
+                                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xl font-bold text-brand-700">+</span>
+                            @endif
+                        </button>
+                    @endforeach
+                </div>
+            </section>
+        @endforeach
+
+        {{-- Barre panier --}}
+        @if ($this->cartCount > 0)
+            <div class="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-lg border-t border-gray-100 bg-white p-3">
+                <button wire:click="goToCheckout" class="btn-primary w-full justify-between! py-3.5! text-base">
+                    <span class="rounded-lg bg-white/20 px-2 py-0.5">{{ $this->cartCount }}</span>
+                    <span>Voir mon panier</span>
+                    <span>@fcfa($this->cartTotal)</span>
+                </button>
+            </div>
+        @endif
+    @else
+        {{-- Récapitulatif et paiement --}}
+        <div class="px-4 pt-4">
+            <button wire:click="$set('step', 'menu')" class="mb-3 text-sm font-medium text-brand-700">← Continuer mes achats</button>
+            <h2 class="mb-3 text-lg font-bold">Ma commande</h2>
+
+            <div class="divide-y divide-gray-100 rounded-2xl border border-gray-200">
+                @foreach ($this->cart as $line)
+                    <div wire:key="l-{{ $line->key }}" class="flex items-center gap-3 p-3">
+                        <div class="min-w-0 flex-1">
+                            <div class="font-medium">{{ $line->name }}</div>
+                            @if ($line->options)<div class="text-xs text-gray-500">{{ $line->options }}</div>@endif
+                            @if ($line->note)<div class="text-xs italic text-gray-500">« {{ $line->note }} »</div>@endif
+                            @unless ($line->available)<div class="text-xs font-medium text-red-600">Plus disponible : retirez-le</div>@endunless
+                            <div class="text-sm font-semibold">@fcfa($line->unit_price * $line->quantity)</div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button wire:click="changeQuantity('{{ $line->key }}', -1)" class="h-8 w-8 rounded-full border border-gray-300 text-lg">−</button>
+                            <span class="w-5 text-center font-semibold">{{ $line->quantity }}</span>
+                            <button wire:click="changeQuantity('{{ $line->key }}', 1)" class="h-8 w-8 rounded-full border border-gray-300 text-lg">+</button>
+                        </div>
+                    </div>
+                @endforeach
+                <div class="flex justify-between p-3 text-base font-bold">
+                    <span>Total</span><span>@fcfa($this->cartTotal)</span>
+                </div>
+            </div>
+
+            <h3 class="mt-6 mb-2 font-bold">Comment allez-vous payer ?</h3>
+            <div class="space-y-2">
+                @foreach ($this->paymentMethods as $method)
+                    <label wire:key="pm-{{ $method->id }}" class="flex cursor-pointer items-start gap-3 rounded-xl border p-3 {{ $paymentMethodId === $method->id ? 'border-brand-500 bg-brand-50' : 'border-gray-200' }}">
+                        <input type="radio" wire:model.live="paymentMethodId" value="{{ $method->id }}" class="mt-1 accent-brand-600">
+                        <span>
+                            <span class="block font-medium">{{ $method->label() }}</span>
+                            @if ($method->instructions)<span class="block text-xs text-gray-500">{{ $method->instructions }}</span>@endif
+                        </span>
+                    </label>
+                @endforeach
+            </div>
+
+            @if ($this->paymentMethods->firstWhere('id', $paymentMethodId)?->type?->value === 'cash')
+                @php
+                    $total = $this->cartTotal;
+                    $bills = collect([1000, 2000, 5000, 10000, 20000])->filter(fn ($b) => $b > $total)->take(3);
+                @endphp
+                <div class="mt-4">
+                    <label class="label">Avec quel billet ? (pour que le serveur prépare la monnaie)</label>
+                    <select wire:model="cashTendered" class="input">
+                        <option value="">J’ai le montant exact</option>
+                        @foreach ($bills as $bill)
+                            <option value="{{ $bill }}">@fcfa($bill)</option>
+                        @endforeach
+                    </select>
+                </div>
+            @endif
+
+            @if ($error)
+                <div class="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">{{ $error }}</div>
+            @endif
+
+            <p class="mt-5 text-sm text-gray-600">Un serveur viendra à votre table pour encaisser. Votre commande part en cuisine dès que le paiement est validé.</p>
+
+            <button wire:click="placeOrder" wire:loading.attr="disabled" @disabled(! $open) class="btn-primary mt-4 w-full py-3.5! text-base">
+                <span wire:loading.remove wire:target="placeOrder">Envoyer la commande · @fcfa($this->cartTotal)</span>
+                <span wire:loading wire:target="placeOrder">Envoi…</span>
+            </button>
+        </div>
+    @endif
+
+    {{-- Fiche produit --}}
+    @if ($product = $this->product)
+        @php
+            $extras = $product->optionGroups->flatMap->options->whereIn('id', array_merge([], ...array_values($selected ?: [[]])))->sum('extra_price');
+            $price = ($product->price + $extras) * max(1, $quantity);
+        @endphp
+        <div class="fixed inset-0 z-40 flex items-end justify-center bg-black/40" wire:click.self="closeProduct">
+            <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h3 class="text-lg font-bold">{{ $product->name }}</h3>
+                        @if ($product->description)<p class="text-sm text-gray-500">{{ $product->description }}</p>@endif
+                    </div>
+                    <button wire:click="closeProduct" class="text-2xl leading-none text-gray-400" aria-label="Fermer">×</button>
+                </div>
+
+                @foreach ($product->optionGroups as $group)
+                    <div class="mt-5" wire:key="g-{{ $group->id }}">
+                        <div class="mb-2 flex items-center justify-between">
+                            <span class="font-semibold">{{ $group->name }}</span>
+                            <span class="text-xs {{ $group->isRequired() ? 'text-brand-700' : 'text-gray-500' }}">
+                                {{ $group->isRequired() ? 'Obligatoire' : 'Facultatif' }}{{ $group->max_choices > 1 ? ' · '.$group->max_choices.' max' : '' }}
+                            </span>
+                        </div>
+                        <div class="space-y-2">
+                            @foreach ($group->options as $option)
+                                @php $on = in_array($option->id, $selected[$group->id] ?? []); @endphp
+                                <button type="button" wire:key="o-{{ $option->id }}" wire:click="toggleOption({{ $group->id }}, {{ $option->id }})"
+                                        class="flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-sm {{ $on ? 'border-brand-500 bg-brand-50 font-semibold' : 'border-gray-200' }}">
+                                    <span>{{ $on ? '●' : '○' }} {{ $option->name }}</span>
+                                    @if ($option->extra_price)<span>+ @fcfa($option->extra_price)</span>@endif
+                                </button>
+                            @endforeach
+                        </div>
+                    </div>
+                @endforeach
+
+                <div class="mt-5">
+                    <label class="label">Une précision ? (facultatif)</label>
+                    <input type="text" wire:model="note" maxlength="150" placeholder="Ex. : sans piment" class="input">
+                </div>
+
+                @if ($error)
+                    <div class="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">{{ $error }}</div>
+                @endif
+
+                <div class="mt-5 flex items-center gap-3">
+                    <div class="flex items-center gap-2">
+                        <button wire:click="$set('quantity', {{ max(1, $quantity - 1) }})" class="h-10 w-10 rounded-full border border-gray-300 text-xl">−</button>
+                        <span class="w-6 text-center text-lg font-semibold">{{ $quantity }}</span>
+                        <button wire:click="$set('quantity', {{ min(50, $quantity + 1) }})" class="h-10 w-10 rounded-full border border-gray-300 text-xl">+</button>
+                    </div>
+                    <button wire:click="addToCart" class="btn-primary flex-1 py-3!">Ajouter · @fcfa($price)</button>
+                </div>
+            </div>
+        </div>
+    @endif
+</div>
