@@ -28,17 +28,22 @@
             <div>Vous pouvez consulter le menu.</div>
         </div>
     @endif
-    @if ($schedule->isRestricted())
+    @php $upcoming = $schedule->upcomingExceptions(now(), 14); @endphp
+    @if ($schedule->isRestricted() || $upcoming->isNotEmpty())
         <details class="mx-4 mt-3 rounded-xl border border-gray-100 px-4 py-2 text-sm">
-            <summary class="cursor-pointer font-medium text-gray-700">Horaires d’ouverture</summary>
-            <table class="mt-2 w-full">
-                @foreach ($schedule->summary() as $day => $hours)
-                    <tr class="{{ $day === now()->dayOfWeekIso ? 'font-semibold' : '' }}">
-                        <td class="py-0.5 capitalize">{{ \App\Support\OpeningSchedule::DAYS[$day] }}</td>
-                        <td class="py-0.5 text-right {{ $hours ? '' : 'text-gray-400' }}">{{ $hours ?: 'Fermé' }}</td>
-                    </tr>
+            <summary class="font-medium text-gray-700">Horaires d’ouverture</summary>
+            <div class="mt-2 space-y-1">
+                <div class="flex justify-between gap-3"><span>Tous les jours</span><span class="text-right">{{ $schedule->regularLabel() }}</span></div>
+                @if ($closedDays = $schedule->closedDaysLabel())
+                    <div class="text-gray-500">{{ $closedDays }}</div>
+                @endif
+                @foreach ($upcoming as $exception)
+                    <div class="flex justify-between gap-3 {{ $exception->isClosed() ? 'text-red-600' : 'text-green-700' }}">
+                        <span class="first-letter:uppercase">{{ \App\Support\OpeningSchedule::dateLabel($exception->date) }}@if ($exception->label) · {{ $exception->label }}@endif</span>
+                        <span class="text-right">{{ $exception->isClosed() ? 'Fermé' : \App\Support\OpeningSchedule::slotLabel($exception->opens_at, $exception->closes_at) }}</span>
+                    </div>
                 @endforeach
-            </table>
+            </div>
         </details>
     @endif
 
@@ -46,7 +51,7 @@
         {{-- Onglets des catégories --}}
         <nav class="sticky top-0 z-10 flex gap-2 overflow-x-auto border-b border-gray-100 bg-white px-4 py-3">
             @foreach ($this->categories as $category)
-                <a href="#cat-{{ $category->id }}" class="whitespace-nowrap rounded-full bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-700">{{ $category->name }}</a>
+                <a href="#cat-{{ $category->id }}" class="whitespace-nowrap rounded-full bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-700 transition hover:bg-brand-50 hover:text-brand-700 active:scale-95">{{ $category->name }}</a>
             @endforeach
         </nav>
 
@@ -67,9 +72,9 @@
                             $badge = ! $product->available ? 'Indisponible' : (! $product->inStock() ? 'Épuisé' : null);
                         @endphp
                         <button type="button" wire:key="p-{{ $product->id }}" wire:click="openProduct({{ $product->id }})" @disabled(! $orderable || ! $open)
-                                class="flex w-full items-center gap-3 py-3 text-left {{ $orderable ? '' : 'opacity-50' }}">
+                                class="group -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-3 text-left transition-colors enabled:hover:bg-orange-50/60 {{ $orderable ? '' : 'opacity-50' }}">
                             @if ($product->photoUrl())
-                                <img src="{{ $product->photoUrl() }}" alt="" loading="lazy" class="h-16 w-16 shrink-0 rounded-xl object-cover">
+                                <img src="{{ $product->photoUrl() }}" alt="" loading="lazy" class="h-16 w-16 shrink-0 rounded-xl object-cover transition duration-300 group-enabled:group-hover:scale-105">
                             @endif
                             <div class="min-w-0 flex-1">
                                 <div class="font-semibold">{{ $product->name }}</div>
@@ -81,7 +86,7 @@
                                 </div>
                             </div>
                             @if ($orderable && $open)
-                                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xl font-bold text-brand-700">+</span>
+                                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xl font-bold text-brand-700 transition duration-200 group-hover:scale-110 group-hover:bg-brand-600 group-hover:text-white group-active:scale-95">+</span>
                             @endif
                         </button>
                     @endforeach
@@ -91,7 +96,7 @@
 
         {{-- Barre panier --}}
         @if ($this->cartCount > 0)
-            <div class="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-lg border-t border-gray-100 bg-white p-3">
+            <div class="animate-sheet-up fixed inset-x-0 bottom-0 z-20 mx-auto max-w-lg border-t border-gray-100 bg-white p-3">
                 <button wire:click="goToCheckout" class="btn-primary w-full justify-between! py-3.5! text-base">
                     <span class="rounded-lg bg-white/20 px-2 py-0.5">{{ $this->cartCount }}</span>
                     <span>Voir mon panier</span>
@@ -102,7 +107,7 @@
     @else
         {{-- Récapitulatif et paiement --}}
         <div class="px-4 pt-4">
-            <button wire:click="$set('step', 'menu')" class="mb-3 text-sm font-medium text-brand-700">← Continuer mes achats</button>
+            <button wire:click="$set('step', 'menu')" class="link mb-3 text-sm font-medium text-brand-700">← Continuer mes achats</button>
             <h2 class="mb-3 text-lg font-bold">Ma commande</h2>
 
             <div class="divide-y divide-gray-100 rounded-2xl border border-gray-200">
@@ -117,9 +122,9 @@
                             <div class="text-sm font-semibold">@fcfa($line->unit_price * $line->quantity)</div>
                         </div>
                         <div class="flex items-center gap-2">
-                            <button wire:click="changeQuantity('{{ $line->key }}', -1)" class="h-8 w-8 rounded-full border border-gray-300 text-lg">−</button>
+                            <button wire:click="changeQuantity('{{ $line->key }}', -1)" class="h-8 w-8 rounded-full border border-gray-300 transition hover:border-brand-500 hover:bg-brand-50 active:scale-90 text-lg">−</button>
                             <span class="w-5 text-center font-semibold">{{ $line->quantity }}</span>
-                            <button wire:click="changeQuantity('{{ $line->key }}', 1)" class="h-8 w-8 rounded-full border border-gray-300 text-lg">+</button>
+                            <button wire:click="changeQuantity('{{ $line->key }}', 1)" class="h-8 w-8 rounded-full border border-gray-300 transition hover:border-brand-500 hover:bg-brand-50 active:scale-90 text-lg">+</button>
                         </div>
                     </div>
                 @endforeach
@@ -176,14 +181,14 @@
             $extras = $product->optionGroups->flatMap->options->whereIn('id', array_merge([], ...array_values($selected ?: [[]])))->sum('extra_price');
             $price = ($product->price + $extras) * max(1, $quantity);
         @endphp
-        <div class="fixed inset-0 z-40 flex items-end justify-center bg-black/40" wire:click.self="closeProduct">
-            <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5">
+        <div class="animate-fade-in fixed inset-0 z-40 flex items-end justify-center bg-black/40" wire:click.self="closeProduct">
+            <div class="animate-sheet-up max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5">
                 <div class="flex items-start justify-between gap-3">
                     <div>
                         <h3 class="text-lg font-bold">{{ $product->name }}</h3>
                         @if ($product->description)<p class="text-sm text-gray-500">{{ $product->description }}</p>@endif
                     </div>
-                    <button wire:click="closeProduct" class="text-2xl leading-none text-gray-400" aria-label="Fermer">×</button>
+                    <button wire:click="closeProduct" class="text-2xl leading-none text-gray-400 transition duration-200 hover:rotate-90 hover:text-gray-700" aria-label="Fermer">×</button>
                 </div>
 
                 @foreach ($product->optionGroups as $group)
@@ -198,7 +203,7 @@
                             @foreach ($group->options as $option)
                                 @php $on = in_array($option->id, $selected[$group->id] ?? []); @endphp
                                 <button type="button" wire:key="o-{{ $option->id }}" wire:click="toggleOption({{ $group->id }}, {{ $option->id }})"
-                                        class="flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-sm {{ $on ? 'border-brand-500 bg-brand-50 font-semibold' : 'border-gray-200' }}">
+                                        class="flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-sm transition active:scale-[0.98] {{ $on ? 'border-brand-500 bg-brand-50 font-semibold' : 'border-gray-200 hover:border-brand-200 hover:bg-gray-50' }}">
                                     <span>{{ $on ? '●' : '○' }} {{ $option->name }}</span>
                                     @if ($option->extra_price)<span>+ @fcfa($option->extra_price)</span>@endif
                                 </button>
@@ -218,9 +223,9 @@
 
                 <div class="mt-5 flex items-center gap-3">
                     <div class="flex items-center gap-2">
-                        <button wire:click="$set('quantity', {{ max(1, $quantity - 1) }})" class="h-10 w-10 rounded-full border border-gray-300 text-xl">−</button>
+                        <button wire:click="$set('quantity', {{ max(1, $quantity - 1) }})" class="h-10 w-10 rounded-full border border-gray-300 transition hover:border-brand-500 hover:bg-brand-50 active:scale-90 text-xl">−</button>
                         <span class="w-6 text-center text-lg font-semibold">{{ $quantity }}</span>
-                        <button wire:click="$set('quantity', {{ min(50, $quantity + 1) }})" class="h-10 w-10 rounded-full border border-gray-300 text-xl">+</button>
+                        <button wire:click="$set('quantity', {{ min(50, $quantity + 1) }})" class="h-10 w-10 rounded-full border border-gray-300 transition hover:border-brand-500 hover:bg-brand-50 active:scale-90 text-xl">+</button>
                     </div>
                     <button wire:click="addToCart" class="btn-primary flex-1 py-3!">Ajouter · @fcfa($price)</button>
                 </div>

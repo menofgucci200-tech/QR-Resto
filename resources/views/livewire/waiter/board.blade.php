@@ -12,12 +12,12 @@
             <div class="space-y-3">
                 @forelse ($this->toCollect as $order)
                     @php $late = $order->ageInMinutes() >= $reminderMinutes; @endphp
-                    <div wire:key="c-{{ $order->id }}" class="card {{ $late ? 'border-red-300 ring-2 ring-red-100' : '' }}">
+                    <div wire:key="c-{{ $order->id }}" class="card animate-pop-in {{ $late ? 'border-red-300 ring-2 ring-red-100' : '' }}">
                         <div class="flex items-start justify-between gap-2">
                             <div>
                                 <div class="text-2xl font-extrabold">{{ $order->seatLabel() }}</div>
                                 <div class="text-xs text-gray-500">{{ $order->code() }} · il y a {{ $order->ageInMinutes() }} min
-                                    @if ($late)<span class="font-semibold text-red-600"> · en retard</span>@endif</div>
+                                    @if ($late)<span class="animate-pulse font-semibold text-red-600"> · en retard</span>@endif</div>
                             </div>
                             <span class="rounded-full px-2 py-0.5 text-xs font-medium {{ $order->assignedUser ? 'bg-gray-100 text-gray-700' : 'bg-brand-100 text-brand-700' }}">
                                 {{ $order->assignedUser?->name ?? 'Libre' }}</span>
@@ -60,7 +60,7 @@
                 <span class="rounded-full bg-green-100 px-2 text-sm text-green-800">{{ $this->ready->count() }}</span></h2>
             <div class="space-y-3">
                 @forelse ($this->ready as $order)
-                    <div wire:key="r-{{ $order->id }}" class="card border-green-300">
+                    <div wire:key="r-{{ $order->id }}" class="card animate-pop-in border-green-300">
                         <div class="flex items-start justify-between">
                             <div class="text-2xl font-extrabold">{{ $order->seatLabel() }}</div>
                             <span class="text-xs text-gray-500">{{ $order->code() }} · prête à {{ $order->ready_at?->format('H:i') }}</span>
@@ -84,7 +84,7 @@
                 <span class="rounded-full bg-indigo-100 px-2 text-sm text-indigo-800">{{ $this->inKitchen->count() }}</span></h2>
             <div class="space-y-2">
                 @forelse ($this->inKitchen as $order)
-                    <div wire:key="k-{{ $order->id }}" class="card flex items-center justify-between py-3!">
+                    <div wire:key="k-{{ $order->id }}" class="card animate-pop-in flex items-center justify-between py-3!">
                         <div>
                             <div class="font-bold">{{ $order->seatLabel() }}</div>
                             <div class="text-xs text-gray-500">{{ $order->code() }} · {{ $order->items->sum('quantity') }} article(s)</div>
@@ -100,8 +100,8 @@
 
     {{-- Encaissement --}}
     @if ($payingOrderId && ($paying = $this->toCollect->firstWhere('id', $payingOrderId)))
-        <div class="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" wire:click.self="$set('payingOrderId', null)">
-            <div class="w-full max-w-sm rounded-t-3xl bg-white p-5 sm:rounded-3xl">
+        <div class="animate-fade-in fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" wire:click.self="$set('payingOrderId', null)">
+            <div class="animate-sheet-up w-full max-w-sm rounded-t-3xl bg-white p-5 sm:rounded-3xl">
                 <h3 class="text-lg font-bold">Encaisser {{ $paying->seatLabel() }}</h3>
                 <div class="my-3 text-3xl font-extrabold">@fcfa($paying->total)</div>
                 <label class="label">Moyen de paiement utilisé</label>
@@ -124,8 +124,8 @@
 
     {{-- Annulation --}}
     @if ($cancellingOrderId && ($cancelling = $this->toCollect->firstWhere('id', $cancellingOrderId)))
-        <div class="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" wire:click.self="$set('cancellingOrderId', null)">
-            <div class="w-full max-w-sm rounded-t-3xl bg-white p-5 sm:rounded-3xl">
+        <div class="animate-fade-in fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" wire:click.self="$set('cancellingOrderId', null)">
+            <div class="animate-sheet-up w-full max-w-sm rounded-t-3xl bg-white p-5 sm:rounded-3xl">
                 <h3 class="text-lg font-bold">Annuler la commande {{ $cancelling->code() }} ({{ $cancelling->seatLabel() }})</h3>
                 <label class="label mt-3">Motif</label>
                 <select wire:model="cancelReason" class="input">

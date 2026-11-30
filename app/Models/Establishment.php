@@ -18,6 +18,7 @@ class Establishment extends Model
             'assignment_mode' => AssignmentMode::class,
             'orders_open' => 'boolean',
             'subscription_ends_at' => 'date',
+            'closed_weekdays' => 'array',
         ];
     }
 
@@ -34,9 +35,12 @@ class Establishment extends Model
 
     public function schedule(): OpeningSchedule
     {
-        return new OpeningSchedule(
-            OpeningHour::withoutGlobalScopes()->where('establishment_id', $this->id)->get()
-        );
+        $slots = OpeningSlot::withoutGlobalScopes()->where('establishment_id', $this->id)
+            ->orderBy('opens_at')->get()->map(fn ($s) => [$s->opens_at, $s->closes_at])->all();
+        $exceptions = ScheduleException::withoutGlobalScopes()->where('establishment_id', $this->id)
+            ->whereBetween('date', [now()->subDay()->toDateString(), now()->addDays(60)->toDateString()])->get();
+
+        return new OpeningSchedule($slots, array_map('intval', $this->closed_weekdays ?? []), $exceptions);
     }
 
     /** Raison de fermeture à afficher au client, ou null si ouvert. */
@@ -50,8 +54,12 @@ class Establishment extends Model
             return null;
         }
         $next = $schedule->nextOpeningLabel(now());
+        $exception = $schedule->exceptionFor(now());
+        $reason = $exception?->isClosed()
+            ? 'Fermé aujourd’hui'.($exception->label ? ' ('.$exception->label.')' : '').'.'
+            : 'Fermé pour le moment.';
 
-        return 'Fermé pour le moment.'.($next ? ' Réouverture '.$next.'.' : '');
+        return $reason.($next ? ' Réouverture '.$next.'.' : '');
     }
 
     public function users(): HasMany { return $this->hasMany(User::class); }
@@ -62,7 +70,8 @@ class Establishment extends Model
     public function paymentMethods(): HasMany { return $this->hasMany(PaymentMethod::class); }
     public function orders(): HasMany { return $this->hasMany(Order::class); }
     public function services(): HasMany { return $this->hasMany(Service::class); }
-    public function openingHours(): HasMany { return $this->hasMany(OpeningHour::class)->orderBy('day')->orderBy('opens_at'); }
+    public function openingSlots(): HasMany { return $this->hasMany(OpeningSlot::class)->orderBy('opens_at'); }
+    public function scheduleExceptions(): HasMany { return $this->hasMany(ScheduleException::class)->orderBy('date'); }
 
     public function currentService(): HasOne
     {

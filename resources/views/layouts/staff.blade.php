@@ -49,7 +49,7 @@
             <nav class="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 pb-2 text-sm">
                 @foreach ($links as [$route, $label])
                     <a href="{{ route($route) }}" wire:navigate
-                       class="whitespace-nowrap rounded-lg px-3 py-1.5 {{ request()->routeIs($route) ? 'bg-brand-50 font-semibold text-brand-700' : 'text-gray-600 hover:bg-gray-100' }}">{{ $label }}</a>
+                       class="whitespace-nowrap rounded-lg px-3 py-1.5 {{ request()->routeIs($route) ? 'bg-brand-50 font-semibold text-brand-700' : 'text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900' }}">{{ $label }}</a>
                 @endforeach
             </nav>
         @endif

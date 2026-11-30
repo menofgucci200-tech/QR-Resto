@@ -31,10 +31,10 @@
             <div class="divide-y divide-gray-100">
                 @forelse ($category->products as $product)
                     @php $soldOut = $product->tracksStock() && $product->stock === 0; @endphp
-                    <div wire:key="prod-{{ $product->id }}" class="flex flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap">
-                        <button wire:click="editProduct({{ $product->id }})" class="flex min-w-0 flex-1 items-center gap-3 text-left">
+                    <div wire:key="prod-{{ $product->id }}" class="flex flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-gray-50 sm:flex-nowrap">
+                        <button wire:click="editProduct({{ $product->id }})" class="group flex min-w-0 flex-1 items-center gap-3 text-left">
                             @if ($product->photoUrl())
-                                <img src="{{ $product->photoUrl() }}" class="h-14 w-14 shrink-0 rounded-xl object-cover" alt="">
+                                <img src="{{ $product->photoUrl() }}" class="h-14 w-14 shrink-0 rounded-xl object-cover transition duration-300 group-hover:scale-105" alt="">
                             @else
                                 <div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-xs text-gray-400">Photo</div>
                             @endif
@@ -48,11 +48,11 @@
                         {{-- Stock --}}
                         <div class="flex items-center gap-1">
                             @if ($product->tracksStock())
-                                <button wire:click="addStock({{ $product->id }}, -1)" class="h-8 w-8 rounded-lg border border-gray-300 text-gray-600" title="Retirer 1">−</button>
+                                <button wire:click="addStock({{ $product->id }}, -1)" class="h-8 w-8 rounded-lg border border-gray-300 text-gray-600 transition hover:border-brand-500 hover:bg-brand-50 active:scale-90" title="Retirer 1">−</button>
                                 <input type="number" min="0" value="{{ $product->stock }}" wire:change="setStock({{ $product->id }}, $event.target.value)"
                                        class="h-8 w-16 rounded-lg border px-2 text-center text-sm font-semibold {{ $soldOut ? 'border-red-300 bg-red-50 text-red-700' : ($product->lowStock() ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-gray-300') }}"
                                        title="Stock restant">
-                                <button wire:click="addStock({{ $product->id }}, 1)" class="h-8 w-8 rounded-lg border border-gray-300 text-gray-600" title="Ajouter 1">+</button>
+                                <button wire:click="addStock({{ $product->id }}, 1)" class="h-8 w-8 rounded-lg border border-gray-300 text-gray-600 transition hover:border-brand-500 hover:bg-brand-50 active:scale-90" title="Ajouter 1">+</button>
                             @else
                                 <span class="text-xs text-gray-400" title="Stock non suivi : définissez-le dans la fiche du plat">Stock illimité</span>
                             @endif
@@ -63,8 +63,8 @@
                             {{ ! $product->available ? 'Indisponible' : ($soldOut ? 'Rupture' : 'Disponible') }}</button>
 
                         <div class="flex gap-1">
-                            <button wire:click="moveProduct({{ $product->id }}, -1)" class="text-gray-400 hover:text-gray-700" title="Monter">↑</button>
-                            <button wire:click="moveProduct({{ $product->id }}, 1)" class="text-gray-400 hover:text-gray-700" title="Descendre">↓</button>
+                            <button wire:click="moveProduct({{ $product->id }}, -1)" class="rounded px-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700" title="Monter">↑</button>
+                            <button wire:click="moveProduct({{ $product->id }}, 1)" class="rounded px-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700" title="Descendre">↓</button>
                         </div>
                     </div>
                 @empty
@@ -81,8 +81,8 @@
 
     {{-- Fenêtre catégorie --}}
     @if ($categoryId !== null)
-        <div class="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" wire:click.self="$set('categoryId', null)">
-            <form wire:submit="saveCategory" class="w-full max-w-md space-y-4 rounded-t-3xl bg-white p-5 sm:rounded-3xl">
+        <div class="animate-fade-in fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" wire:click.self="$set('categoryId', null)">
+            <form wire:submit="saveCategory" class="animate-sheet-up w-full max-w-md space-y-4 rounded-t-3xl bg-white p-5 sm:rounded-3xl">
                 <h3 class="text-lg font-bold">{{ $categoryId ? 'Modifier la catégorie' : 'Nouvelle catégorie' }}</h3>
                 <div>
                     <label class="label">Nom</label>
@@ -103,8 +103,8 @@
 
     {{-- Fenêtre plat --}}
     @if ($editingId !== null)
-        <div class="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" wire:click.self="$set('editingId', null)">
-            <form wire:submit="saveProduct" class="max-h-[92vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl">
+        <div class="animate-fade-in fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" wire:click.self="$set('editingId', null)">
+            <form wire:submit="saveProduct" class="animate-sheet-up max-h-[92vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl">
                 <h3 class="text-lg font-bold">{{ $editingId ? 'Modifier le plat' : 'Nouveau plat' }}</h3>
 
                 {{-- Photo --}}

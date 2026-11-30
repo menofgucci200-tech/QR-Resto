@@ -16,7 +16,7 @@
                 <div class="space-y-3">
                     @forelse ($orders as $order)
                         @php $minutes = (int) $order->paid_at?->diffInMinutes(now()); @endphp
-                        <div wire:key="{{ $title }}-{{ $order->id }}" class="card {{ $action === null ? 'opacity-70' : '' }}">
+                        <div wire:key="{{ $title }}-{{ $order->id }}" class="card animate-pop-in {{ $action === null ? 'opacity-70' : '' }}">
                             <div class="flex items-baseline justify-between">
                                 <div class="text-xl font-extrabold">{{ $order->seatLabel() }}</div>
                                 <div class="text-sm font-semibold {{ $minutes >= 20 && $action ? 'text-red-600' : 'text-gray-500' }}">{{ $order->code() }} · {{ $minutes }} min</div>

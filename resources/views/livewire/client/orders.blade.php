@@ -20,7 +20,7 @@
                 $steps = OrderStatus::progression();
                 $index = array_search($order->status, $steps, true);
             @endphp
-            <div wire:key="o-{{ $order->id }}" class="card">
+            <div wire:key="o-{{ $order->id }}" class="card animate-pop-in">
                 <div class="flex items-center justify-between">
                     <div class="text-lg font-bold">Commande {{ $order->code() }}</div>
                     <span class="rounded-full px-2.5 py-1 text-xs font-semibold {{ $order->status->badge() }}">{{ $order->status->label() }}</span>

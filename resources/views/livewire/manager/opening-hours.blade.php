@@ -1,10 +1,9 @@
-<form wire:submit="save" class="max-w-3xl space-y-4">
+<div class="max-w-3xl space-y-4">
     <div>
         <h1 class="text-xl font-bold">Horaires d’ouverture</h1>
-        <p class="text-sm text-gray-500">En dehors de ces horaires, les clients voient le menu mais ne peuvent pas commander.</p>
+        <p class="text-sm text-gray-500">Définissez vos horaires une fois : ils s’appliquent tous les jours. Ajoutez ensuite vos jours de repos et vos fermetures ou ouvertures exceptionnelles.</p>
     </div>
-    @if (session('success'))<div class="rounded-xl bg-green-50 px-4 py-3 text-sm text-green-800">{{ session('success') }}</div>@endif
-    @error('days')<div class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">{{ $message }}</div>@enderror
+    @if (session('success'))<div class="animate-fade-in rounded-xl bg-green-50 px-4 py-3 text-sm text-green-800">{{ session('success') }}</div>@endif
 
     {{-- Statut actuel --}}
     <div class="card flex flex-wrap items-center justify-between gap-3">
@@ -13,57 +12,135 @@
                 <span class="h-3 w-3 rounded-full bg-red-500"></span>
                 <div><div class="font-semibold">Commandes fermées manuellement</div><div class="text-sm text-gray-500">L’interrupteur général est coupé dans Réglages.</div></div>
             @elseif ($openNow)
-                <span class="h-3 w-3 rounded-full bg-green-500"></span>
+                <span class="relative flex h-3 w-3"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-60"></span><span class="relative h-3 w-3 rounded-full bg-green-500"></span></span>
                 <div class="font-semibold">Ouvert maintenant</div>
             @else
                 <span class="h-3 w-3 rounded-full bg-amber-500"></span>
                 <div><div class="font-semibold">Fermé maintenant</div>@if ($nextOpening)<div class="text-sm text-gray-500">Réouverture {{ $nextOpening }}</div>@endif</div>
             @endif
         </div>
-        <a href="{{ route('manager.settings') }}" wire:navigate class="text-sm font-medium text-brand-700">Interrupteur général →</a>
+        <a href="{{ route('manager.settings') }}" wire:navigate class="link text-sm font-medium text-brand-700">Interrupteur général →</a>
     </div>
 
-    <label class="card flex items-center justify-between gap-3">
-        <span><span class="block font-semibold">Appliquer des horaires</span>
-            <span class="text-sm text-gray-500">Décochez pour accepter les commandes à toute heure.</span></span>
-        <input type="checkbox" wire:model.live="useSchedule" class="h-5 w-5 accent-brand-600">
-    </label>
+    {{-- Horaires habituels + jours de repos --}}
+    <form wire:submit="save" class="card space-y-5">
+        <div>
+            <h2 class="font-semibold">Horaires de tous les jours</h2>
+            <label class="mt-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" wire:model.live="useSchedule" class="h-4 w-4 accent-brand-600">
+                Limiter les commandes à certaines heures <span class="text-gray-400">(sinon : 24 h/24)</span>
+            </label>
+        </div>
 
-    @if ($useSchedule)
-        <div class="card divide-y divide-gray-100 p-0!">
-            @foreach ($dayNames as $day => $name)
-                <div wire:key="day-{{ $day }}" class="flex flex-wrap items-start gap-3 p-4">
-                    <label class="flex w-32 items-center gap-2 pt-2 font-medium capitalize">
-                        <input type="checkbox" wire:model.live="days.{{ $day }}.open" class="h-4 w-4 accent-brand-600"> {{ $name }}
-                    </label>
-                    <div class="flex-1 space-y-2">
-                        @if ($days[$day]['open'])
-                            @foreach ($days[$day]['slots'] as $i => $slot)
-                                <div wire:key="slot-{{ $day }}-{{ $i }}" class="flex flex-wrap items-center gap-2">
-                                    <input type="time" wire:model="days.{{ $day }}.slots.{{ $i }}.from" class="input w-32!">
-                                    <span class="text-gray-400">à</span>
-                                    <input type="time" wire:model="days.{{ $day }}.slots.{{ $i }}.to" class="input w-32!">
-                                    @if ($slot['to'] <= $slot['from'] && $slot['to'] !== '')
-                                        <span class="text-xs text-gray-500">{{ $slot['to'] === $slot['from'] ? '24 h/24' : 'jusqu’au lendemain' }}</span>
-                                    @endif
-                                    <button type="button" wire:click="removeSlot({{ $day }}, {{ $i }})" class="text-gray-400 hover:text-red-600" title="Retirer ce créneau">×</button>
-                                </div>
-                                @error("days.$day.slots.$i.from")<p class="text-sm text-red-600">{{ $message }}</p>@enderror
-                                @error("days.$day.slots.$i.to")<p class="text-sm text-red-600">{{ $message }}</p>@enderror
-                            @endforeach
-                            <div class="flex gap-3 text-sm">
-                                <button type="button" wire:click="addSlot({{ $day }})" class="font-medium text-brand-700">+ Créneau</button>
-                                <button type="button" wire:click="copyToAll({{ $day }})" wire:confirm="Appliquer ces horaires à tous les jours ?" class="text-gray-500 hover:text-gray-800">Copier sur tous les jours</button>
-                            </div>
-                        @else
-                            <p class="pt-2 text-sm text-gray-400">Fermé</p>
+        @if ($useSchedule)
+            <div class="space-y-2">
+                @foreach ($ranges as $i => $slot)
+                    <div wire:key="slot-{{ $i }}" class="animate-fade-in flex flex-wrap items-center gap-2">
+                        <span class="w-6 text-sm text-gray-400">De</span>
+                        <input type="time" wire:model="ranges.{{ $i }}.from" class="input w-32!" aria-label="Ouverture">
+                        <span class="text-sm text-gray-400">à</span>
+                        <input type="time" wire:model="ranges.{{ $i }}.to" class="input w-32!" aria-label="Fermeture">
+                        @if (count($ranges) > 1)
+                            <button type="button" wire:click="removeSlot({{ $i }})" class="rounded-lg px-2 py-1 text-gray-400 transition hover:bg-red-50 hover:text-red-600" title="Retirer ce créneau">×</button>
                         @endif
                     </div>
-                </div>
-            @endforeach
-        </div>
-        <p class="text-xs text-gray-500">Plusieurs créneaux par jour sont possibles (midi et soir). Une fermeture plus tôt que l’ouverture (ex. 18:00 à 02:00) continue le lendemain.</p>
-    @endif
+                    @error("ranges.$i.from")<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                    @error("ranges.$i.to")<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                @endforeach
+                <button type="button" wire:click="addSlot" class="link text-sm font-medium text-brand-700">+ Ajouter un créneau (ex. midi et soir)</button>
+            </div>
+        @endif
 
-    <button class="btn-primary">Enregistrer les horaires</button>
-</form>
+        <div>
+            <h2 class="font-semibold">Jours de repos</h2>
+            <p class="text-sm text-gray-500">Touchez un jour pour le marquer fermé chaque semaine.</p>
+            <div class="mt-2 flex flex-wrap gap-2">
+                @foreach ($dayNames as $day => $name)
+                    @php $closed = in_array($day, $closedWeekdays, true); @endphp
+                    <button type="button" wire:click="toggleWeekday({{ $day }})" aria-pressed="{{ $closed ? 'true' : 'false' }}"
+                        class="chip capitalize {{ $closed ? 'border-red-200 bg-red-50 text-red-700 line-through' : 'border-gray-200 bg-white text-gray-700' }}">{{ $name }}</button>
+                @endforeach
+            </div>
+            @error('weekdays')<p class="mt-2 text-sm text-red-600">{{ $message }}</p>@enderror
+        </div>
+
+        <button class="btn-primary">Enregistrer</button>
+    </form>
+
+    {{-- Exceptions --}}
+    <div class="card space-y-4">
+        <div>
+            <h2 class="font-semibold">Fermetures et ouvertures exceptionnelles</h2>
+            <p class="text-sm text-gray-500">Jours fériés, congés, inventaire… ou une ouverture spéciale (horaires différents, ouverture un jour de repos).</p>
+        </div>
+
+        <form wire:submit="addException" class="grid gap-3 rounded-xl bg-gray-50 p-3 sm:grid-cols-2">
+            <div>
+                <label class="label">Date</label>
+                <input type="date" wire:model="exDate" min="{{ today()->toDateString() }}" class="input">
+                @error('exDate')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+            </div>
+            <div>
+                <label class="label">Motif <span class="font-normal text-gray-400">(facultatif)</span></label>
+                <input type="text" wire:model="exLabel" maxlength="80" placeholder="Ex. Tabaski, inventaire" class="input">
+            </div>
+            <div class="sm:col-span-2 flex flex-wrap gap-2">
+                <label class="chip {{ $exType === 'closed' ? 'border-red-200 bg-red-50 text-red-700' : 'border-gray-200 bg-white text-gray-700' }}">
+                    <input type="radio" wire:model.live="exType" value="closed" class="sr-only"> Fermé toute la journée
+                </label>
+                <label class="chip {{ $exType === 'open' ? 'border-green-200 bg-green-50 text-green-700' : 'border-gray-200 bg-white text-gray-700' }}">
+                    <input type="radio" wire:model.live="exType" value="open" class="sr-only"> Ouvert avec horaires spéciaux
+                </label>
+            </div>
+            @if ($exType === 'open')
+                <div class="animate-fade-in sm:col-span-2 flex flex-wrap items-center gap-2">
+                    <span class="text-sm text-gray-500">De</span>
+                    <input type="time" wire:model="exFrom" class="input w-32!" aria-label="Ouverture spéciale">
+                    <span class="text-sm text-gray-500">à</span>
+                    <input type="time" wire:model="exTo" class="input w-32!" aria-label="Fermeture spéciale">
+                    @error('exFrom')<p class="w-full text-sm text-red-600">{{ $message }}</p>@enderror
+                    @error('exTo')<p class="w-full text-sm text-red-600">{{ $message }}</p>@enderror
+                </div>
+            @endif
+            <div class="sm:col-span-2"><button class="btn-secondary">Ajouter l’exception</button></div>
+        </form>
+
+        @if ($this->exceptions->isEmpty())
+            <p class="text-sm text-gray-400">Aucune exception à venir.</p>
+        @else
+            <ul class="divide-y divide-gray-100">
+                @foreach ($this->exceptions as $exception)
+                    <li wire:key="ex-{{ $exception->id }}" class="animate-fade-in flex items-center justify-between gap-3 py-2">
+                        <div class="flex items-center gap-3">
+                            <span class="h-2.5 w-2.5 shrink-0 rounded-full {{ $exception->isClosed() ? 'bg-red-500' : 'bg-green-500' }}"></span>
+                            <div>
+                                <div class="font-medium first-letter:uppercase">{{ \App\Support\OpeningSchedule::dateLabel($exception->date) }} {{ $exception->date->year }}
+                                    @if ($exception->label)<span class="font-normal text-gray-500">· {{ $exception->label }}</span>@endif</div>
+                                <div class="text-sm {{ $exception->isClosed() ? 'text-red-600' : 'text-green-700' }}">
+                                    {{ $exception->isClosed() ? 'Fermé' : 'Ouvert '.\App\Support\OpeningSchedule::slotLabel($exception->opens_at, $exception->closes_at) }}</div>
+                            </div>
+                        </div>
+                        <button type="button" wire:click="removeException({{ $exception->id }})" class="rounded-lg px-2 py-1 text-sm text-gray-400 transition hover:bg-red-50 hover:text-red-600">Retirer</button>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+
+        <div class="border-t border-gray-100 pt-4">
+            <h3 class="text-sm font-semibold">Prochains jours fériés en Côte d’Ivoire</h3>
+            <ul class="mt-2 space-y-1">
+                @foreach ($holidays as $holiday)
+                    <li wire:key="h-{{ $holiday['date']->toDateString() }}" class="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-sm transition hover:bg-gray-50">
+                        <span><span class="first-letter:uppercase inline-block">{{ \App\Support\OpeningSchedule::dateLabel($holiday['date']) }}</span> · {{ $holiday['label'] }}</span>
+                        @if ($holiday['taken'])
+                            <span class="text-xs text-gray-400">Déjà programmé</span>
+                        @else
+                            <button type="button" wire:click="closeHoliday('{{ $holiday['date']->toDateString() }}', @js($holiday['label']))" class="link font-medium text-brand-700">Fermer ce jour</button>
+                        @endif
+                    </li>
+                @endforeach
+            </ul>
+            <p class="mt-2 text-xs text-gray-500">Korité, Tabaski, Maouloud et le lendemain de la Nuit du Destin dépendent de la lune : ajoutez-les ci-dessus dès que la date est annoncée.</p>
+        </div>
+    </div>
+</div>
