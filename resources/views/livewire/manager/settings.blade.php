@@ -4,7 +4,7 @@
 
     <div class="card space-y-3">
         <label class="flex items-center justify-between gap-3">
-            <span><span class="block font-semibold">Commandes ouvertes</span><span class="text-sm text-gray-500">Décochez pour fermer les commandes par QR code (le menu reste visible).</span></span>
+            <span><span class="block font-semibold">Commandes ouvertes</span><span class="text-sm text-gray-500">Interrupteur général : décochez pour fermer les commandes tout de suite, quels que soient les horaires (le menu reste visible). Les horaires se règlent dans <a href="{{ route('manager.hours') }}" class="font-medium text-brand-700">Horaires</a>.</span></span>
             <input type="checkbox" wire:model="orders_open" class="h-5 w-5 accent-brand-600">
         </label>
     </div>

@@ -9,6 +9,7 @@
             ['manager.service', 'Service du jour'],
             ['manager.menu', 'Menu'],
             ['manager.tables', 'Tables et QR'],
+            ['manager.hours', 'Horaires'],
             ['manager.payments', 'Paiements'],
             ['manager.staff', 'Personnel'],
             ['manager.settings', 'Réglages'],

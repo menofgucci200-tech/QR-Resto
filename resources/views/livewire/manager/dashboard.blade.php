@@ -46,6 +46,20 @@
         </div>
     </div>
 
+    @if ($this->lowStock->isNotEmpty())
+        <div class="card border-amber-300 bg-amber-50">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="font-bold text-amber-900">Stock bas</h2>
+                <a href="{{ route('manager.menu') }}" wire:navigate class="text-sm font-medium text-brand-700">Réapprovisionner →</a>
+            </div>
+            <div class="mt-2 flex flex-wrap gap-2">
+                @foreach ($this->lowStock as $p)
+                    <span class="rounded-full px-3 py-1 text-sm {{ $p->stock === 0 ? 'bg-red-100 text-red-800' : 'bg-white text-amber-900' }}">{{ $p->name }} : <b>{{ $p->stock === 0 ? 'rupture' : $p->stock }}</b></span>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
     <div class="card">
         <h2 class="mb-2 font-bold">Commandes en cours ({{ $this->liveOrders->count() }})</h2>
         <div class="overflow-x-auto">

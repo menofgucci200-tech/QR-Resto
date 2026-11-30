@@ -56,7 +56,6 @@ class Menu extends Component
     {
         return $this->seat->establishment->categories()->withoutGlobalScopes()
             ->where('establishment_id', $this->seat->establishment_id)
-            ->where('active', true)
             ->with(['products' => fn ($q) => $q->withoutGlobalScopes()->with('optionGroups.options')])
             ->get()
             ->filter(fn ($c) => $c->products->isNotEmpty());
@@ -74,7 +73,7 @@ class Menu extends Component
     public function product(): ?Product
     {
         return $this->productId
-            ? Product::withoutGlobalScopes()->with('optionGroups.options')
+            ? Product::withoutGlobalScopes()->with(['optionGroups.options', 'category' => fn ($q) => $q->withoutGlobalScopes()])
                 ->where('establishment_id', $this->seat->establishment_id)->find($this->productId)
             : null;
     }
@@ -109,10 +108,14 @@ class Menu extends Component
     #[Computed]
     public function cart()
     {
-        $products = Product::withoutGlobalScopes()->with('optionGroups.options')
+        $products = Product::withoutGlobalScopes()->with(['optionGroups.options', 'category' => fn ($q) => $q->withoutGlobalScopes()])
             ->whereIn('id', array_column($this->rawCart(), 'product_id'))->get()->keyBy('id');
+        $wanted = [];
+        foreach ($this->rawCart() as $line) {
+            $wanted[$line['product_id']] = ($wanted[$line['product_id']] ?? 0) + $line['quantity'];
+        }
 
-        return collect($this->rawCart())->map(function ($line) use ($products) {
+        return collect($this->rawCart())->map(function ($line) use ($products, $wanted) {
             $product = $products->get($line['product_id']);
             if (! $product) {
                 return null;
@@ -122,7 +125,10 @@ class Menu extends Component
             return (object) [
                 'key' => $line['key'],
                 'name' => $product->name,
-                'available' => $product->available,
+                'available' => $product->isOrderable(),
+                // Plus demandé que le stock restant (toutes lignes du panier confondues)
+                'short' => $product->tracksStock() && $wanted[$product->id] > $product->stock ? $product->stock : null,
+                'product_id' => $product->id,
                 'options' => $options->pluck('name')->implode(', '),
                 'note' => $line['note'],
                 'quantity' => $line['quantity'],
@@ -150,7 +156,7 @@ class Menu extends Component
         $this->productId = $id;
         unset($this->product);
 
-        if (! $this->product?->available) {
+        if (! $this->product?->isOrderable()) {
             $this->closeProduct();
 
             return;
@@ -200,12 +206,25 @@ class Menu extends Component
             }
         }
 
+        $quantity = max(1, min(50, $this->quantity));
+        if ($product->tracksStock()) {
+            $inCart = collect($this->rawCart())->where('product_id', $product->id)->sum('quantity');
+            if ($inCart + $quantity > $product->stock) {
+                $left = max(0, $product->stock - $inCart);
+                $this->error = $left > 0
+                    ? "Il ne reste que {$left} portion(s) disponible(s)."
+                    : 'Vous avez déjà tout le stock restant dans votre panier.';
+
+                return;
+            }
+        }
+
         $cart = $this->rawCart();
         $cart[] = [
             'key' => Str::random(8),
             'product_id' => $product->id,
             'option_ids' => array_values(array_merge(...array_values($this->selected ?: [[]]))),
-            'quantity' => max(1, min(50, $this->quantity)),
+            'quantity' => $quantity,
             'note' => trim($this->note) ?: null,
         ];
         $this->saveCart($cart);
@@ -215,6 +234,17 @@ class Menu extends Component
 
     public function changeQuantity(string $key, int $delta): void
     {
+        $this->error = null;
+        if ($delta > 0) {
+            $line = $this->cart->firstWhere('key', $key);
+            $product = $line ? Product::withoutGlobalScopes()->find($line->product_id) : null;
+            $inCart = $this->cart->where('product_id', $line?->product_id)->sum('quantity');
+            if ($product?->tracksStock() && $inCart + $delta > $product->stock) {
+                $this->error = "Il ne reste que {$product->stock} « {$product->name} ».";
+
+                return;
+            }
+        }
         $cart = collect($this->rawCart())->map(function ($line) use ($key, $delta) {
             if ($line['key'] === $key) {
                 $line['quantity'] += $delta;

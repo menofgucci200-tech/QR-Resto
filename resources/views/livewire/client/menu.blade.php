@@ -2,6 +2,8 @@
     $seat = $this->seat;
     $establishment = $seat->establishment;
     $open = $establishment->acceptsOrders();
+    $closedMessage = $open ? null : $establishment->closedMessage();
+    $schedule = $establishment->schedule();
 @endphp
 <div class="mx-auto min-h-screen max-w-lg bg-white pb-28">
     {{-- En-tête --}}
@@ -22,8 +24,22 @@
 
     @if (! $open)
         <div class="m-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            L’établissement ne prend pas de commandes en ligne pour le moment. Vous pouvez consulter le menu.
+            <div class="font-semibold">{{ $closedMessage }}</div>
+            <div>Vous pouvez consulter le menu.</div>
         </div>
+    @endif
+    @if ($schedule->isRestricted())
+        <details class="mx-4 mt-3 rounded-xl border border-gray-100 px-4 py-2 text-sm">
+            <summary class="cursor-pointer font-medium text-gray-700">Horaires d’ouverture</summary>
+            <table class="mt-2 w-full">
+                @foreach ($schedule->summary() as $day => $hours)
+                    <tr class="{{ $day === now()->dayOfWeekIso ? 'font-semibold' : '' }}">
+                        <td class="py-0.5 capitalize">{{ \App\Support\OpeningSchedule::DAYS[$day] }}</td>
+                        <td class="py-0.5 text-right {{ $hours ? '' : 'text-gray-400' }}">{{ $hours ?: 'Fermé' }}</td>
+                    </tr>
+                @endforeach
+            </table>
+        </details>
     @endif
 
     @if ($step === 'menu')
@@ -40,12 +56,18 @@
         @endif
 
         @foreach ($this->categories as $category)
-            <section id="cat-{{ $category->id }}" class="scroll-mt-16 px-4 pt-5">
-                <h2 class="mb-2 text-lg font-bold">{{ $category->name }}</h2>
+            <section id="cat-{{ $category->id }}" class="scroll-mt-16 px-4 pt-5 {{ $category->active ? '' : 'opacity-60' }}">
+                <h2 class="mb-2 flex items-center gap-2 text-lg font-bold">{{ $category->name }}
+                    @unless ($category->active)<span class="rounded bg-gray-200 px-2 py-0.5 text-xs font-medium text-gray-600">Indisponible pour le moment</span>@endunless
+                </h2>
                 <div class="divide-y divide-gray-100">
                     @foreach ($category->products as $product)
-                        <button type="button" wire:key="p-{{ $product->id }}" wire:click="openProduct({{ $product->id }})" @disabled(! $product->available || ! $open)
-                                class="flex w-full items-center gap-3 py-3 text-left {{ $product->available ? '' : 'opacity-50' }}">
+                        @php
+                            $orderable = $category->active && $product->available && $product->inStock();
+                            $badge = ! $product->available ? 'Indisponible' : (! $product->inStock() ? 'Épuisé' : null);
+                        @endphp
+                        <button type="button" wire:key="p-{{ $product->id }}" wire:click="openProduct({{ $product->id }})" @disabled(! $orderable || ! $open)
+                                class="flex w-full items-center gap-3 py-3 text-left {{ $orderable ? '' : 'opacity-50' }}">
                             @if ($product->photoUrl())
                                 <img src="{{ $product->photoUrl() }}" alt="" loading="lazy" class="h-16 w-16 shrink-0 rounded-xl object-cover">
                             @endif
@@ -54,10 +76,11 @@
                                 @if ($product->description)<div class="line-clamp-2 text-sm text-gray-500">{{ $product->description }}</div>@endif
                                 <div class="mt-1 text-sm font-semibold text-brand-700">
                                     @fcfa($product->price)
-                                    @unless ($product->available)<span class="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-medium text-gray-600">Épuisé</span>@endunless
+                                    @if ($badge && $category->active)<span class="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-medium text-gray-600">{{ $badge }}</span>@endif
+                                    @if ($orderable && $product->lowStock())<span class="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">Plus que {{ $product->lowStock() }}</span>@endif
                                 </div>
                             </div>
-                            @if ($product->available && $open)
+                            @if ($orderable && $open)
                                 <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xl font-bold text-brand-700">+</span>
                             @endif
                         </button>
@@ -90,6 +113,7 @@
                             @if ($line->options)<div class="text-xs text-gray-500">{{ $line->options }}</div>@endif
                             @if ($line->note)<div class="text-xs italic text-gray-500">« {{ $line->note }} »</div>@endif
                             @unless ($line->available)<div class="text-xs font-medium text-red-600">Plus disponible : retirez-le</div>@endunless
+                            @if ($line->available && $line->short !== null)<div class="text-xs font-medium text-red-600">Il n’en reste que {{ $line->short }} : réduisez la quantité</div>@endif
                             <div class="text-sm font-semibold">@fcfa($line->unit_price * $line->quantity)</div>
                         </div>
                         <div class="flex items-center gap-2">

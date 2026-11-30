@@ -1,55 +1,137 @@
 <div class="space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-xl font-bold">Menu</h1>
-        <form wire:submit="addCategory" class="flex gap-2">
-            <input wire:model="newCategory" class="input w-56!" placeholder="Nouvelle catégorie">
-            <button class="btn-primary">Ajouter</button>
-        </form>
+        <div>
+            <h1 class="text-xl font-bold">Menu</h1>
+            <p class="text-sm text-gray-500">Catégories et plats, photos, stock et disponibilité.</p>
+        </div>
+        <button wire:click="newCategory" class="btn-primary">+ Nouvelle catégorie</button>
     </div>
-    @error('newCategory')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
-    @error('category')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+    @error('menu')<div class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">{{ $message }}</div>@enderror
 
     @forelse ($this->categories as $category)
-        <section wire:key="cat-{{ $category->id }}" class="card {{ $category->active ? '' : 'opacity-60' }}">
-            <div class="mb-3 flex flex-wrap items-center gap-2">
-                <input value="{{ $category->name }}" wire:change="renameCategory({{ $category->id }}, $event.target.value)"
-                       class="min-w-0 flex-1 rounded-lg border border-transparent px-2 py-1 text-lg font-bold hover:border-gray-200 focus:border-brand-500 focus:outline-none">
+        <section wire:key="cat-{{ $category->id }}" class="card p-0! overflow-hidden">
+            <div class="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3 {{ $category->active ? '' : 'bg-gray-50' }}">
+                <div class="w-full min-w-0 md:w-auto md:flex-1">
+                    <span class="text-lg font-bold {{ $category->active ? '' : 'text-gray-400' }}">{{ $category->name }}</span>
+                    <span class="ml-1 text-sm text-gray-400">{{ $category->products->count() }} plat(s)</span>
+                </div>
+                <button wire:click="toggleCategory({{ $category->id }})"
+                        class="btn btn-sm rounded-full {{ $category->active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-700' }}">
+                    {{ $category->active ? 'Disponible' : 'Indisponible' }}</button>
                 <button wire:click="moveCategory({{ $category->id }}, -1)" class="btn-secondary btn-sm" title="Monter">↑</button>
                 <button wire:click="moveCategory({{ $category->id }}, 1)" class="btn-secondary btn-sm" title="Descendre">↓</button>
-                <button wire:click="toggleCategory({{ $category->id }})" class="btn-secondary btn-sm">{{ $category->active ? 'Masquer' : 'Afficher' }}</button>
-                <button wire:click="deleteCategory({{ $category->id }})" wire:confirm="Supprimer cette catégorie ?" class="btn-secondary btn-sm text-red-600">Supprimer</button>
-                <button wire:click="newProduct({{ $category->id }})" class="btn-primary btn-sm">+ Produit</button>
+                <button wire:click="editCategory({{ $category->id }})" class="btn-secondary btn-sm">Modifier</button>
+                <button wire:click="deleteCategory({{ $category->id }})" wire:confirm="Supprimer la catégorie « {{ $category->name }} » ?" class="btn-secondary btn-sm text-red-600">Supprimer</button>
+                <button wire:click="newProduct({{ $category->id }})" class="btn-primary btn-sm">+ Plat</button>
             </div>
+            @unless ($category->active)
+                <p class="bg-gray-50 px-4 pb-2 text-xs text-gray-500">Catégorie indisponible : les clients la voient grisée et ne peuvent pas commander ses plats.</p>
+            @endunless
+
             <div class="divide-y divide-gray-100">
                 @forelse ($category->products as $product)
-                    <div wire:key="prod-{{ $product->id }}" class="flex items-center gap-3 py-2.5">
-                        @if ($product->photoUrl())
-                            <img src="{{ $product->photoUrl() }}" class="h-12 w-12 rounded-lg object-cover" alt="">
-                        @else
-                            <div class="h-12 w-12 rounded-lg bg-gray-100"></div>
-                        @endif
-                        <button wire:click="editProduct({{ $product->id }})" class="min-w-0 flex-1 text-left">
-                            <div class="font-medium">{{ $product->name }}</div>
-                            <div class="text-sm text-gray-500">@fcfa($product->price)
-                                @if ($product->optionGroups->isNotEmpty()) · {{ $product->optionGroups->pluck('name')->implode(', ') }} @endif</div>
+                    @php $soldOut = $product->tracksStock() && $product->stock === 0; @endphp
+                    <div wire:key="prod-{{ $product->id }}" class="flex flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap">
+                        <button wire:click="editProduct({{ $product->id }})" class="flex min-w-0 flex-1 items-center gap-3 text-left">
+                            @if ($product->photoUrl())
+                                <img src="{{ $product->photoUrl() }}" class="h-14 w-14 shrink-0 rounded-xl object-cover" alt="">
+                            @else
+                                <div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-xs text-gray-400">Photo</div>
+                            @endif
+                            <div class="min-w-0">
+                                <div class="truncate font-medium {{ $product->available ? '' : 'text-gray-400 line-through' }}">{{ $product->name }}</div>
+                                <div class="truncate text-sm text-gray-500">@fcfa($product->price)
+                                    @if ($product->optionGroups->isNotEmpty()) · {{ $product->optionGroups->pluck('name')->implode(', ') }} @endif</div>
+                            </div>
                         </button>
+
+                        {{-- Stock --}}
+                        <div class="flex items-center gap-1">
+                            @if ($product->tracksStock())
+                                <button wire:click="addStock({{ $product->id }}, -1)" class="h-8 w-8 rounded-lg border border-gray-300 text-gray-600" title="Retirer 1">−</button>
+                                <input type="number" min="0" value="{{ $product->stock }}" wire:change="setStock({{ $product->id }}, $event.target.value)"
+                                       class="h-8 w-16 rounded-lg border px-2 text-center text-sm font-semibold {{ $soldOut ? 'border-red-300 bg-red-50 text-red-700' : ($product->lowStock() ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-gray-300') }}"
+                                       title="Stock restant">
+                                <button wire:click="addStock({{ $product->id }}, 1)" class="h-8 w-8 rounded-lg border border-gray-300 text-gray-600" title="Ajouter 1">+</button>
+                            @else
+                                <span class="text-xs text-gray-400" title="Stock non suivi : définissez-le dans la fiche du plat">Stock illimité</span>
+                            @endif
+                        </div>
+
                         <button wire:click="toggleAvailable({{ $product->id }})"
-                                class="btn-sm btn rounded-full {{ $product->available ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-700' }}">
-                            {{ $product->available ? 'Disponible' : 'Épuisé' }}</button>
+                                class="btn btn-sm w-28 rounded-full {{ ! $product->available ? 'bg-red-100 text-red-700' : ($soldOut ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800') }}">
+                            {{ ! $product->available ? 'Indisponible' : ($soldOut ? 'Rupture' : 'Disponible') }}</button>
+
+                        <div class="flex gap-1">
+                            <button wire:click="moveProduct({{ $product->id }}, -1)" class="text-gray-400 hover:text-gray-700" title="Monter">↑</button>
+                            <button wire:click="moveProduct({{ $product->id }}, 1)" class="text-gray-400 hover:text-gray-700" title="Descendre">↓</button>
+                        </div>
                     </div>
                 @empty
-                    <p class="py-3 text-sm text-gray-500">Aucun produit dans cette catégorie.</p>
+                    <p class="px-4 py-4 text-sm text-gray-500">Aucun plat. <button wire:click="newProduct({{ $category->id }})" class="font-medium text-brand-700">Ajouter le premier</button></p>
                 @endforelse
             </div>
         </section>
     @empty
-        <p class="card text-center text-gray-500">Commencez par créer une catégorie (Plats, Boissons…).</p>
+        <div class="card text-center text-gray-500">
+            <p>Commencez par créer une catégorie (Plats, Boissons…).</p>
+            <button wire:click="newCategory" class="btn-primary mt-3">+ Nouvelle catégorie</button>
+        </div>
     @endforelse
 
+    {{-- Fenêtre catégorie --}}
+    @if ($categoryId !== null)
+        <div class="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" wire:click.self="$set('categoryId', null)">
+            <form wire:submit="saveCategory" class="w-full max-w-md space-y-4 rounded-t-3xl bg-white p-5 sm:rounded-3xl">
+                <h3 class="text-lg font-bold">{{ $categoryId ? 'Modifier la catégorie' : 'Nouvelle catégorie' }}</h3>
+                <div>
+                    <label class="label">Nom</label>
+                    <input wire:model="categoryName" class="input" placeholder="Plats, Grillades, Boissons…" autofocus>
+                    @error('categoryName')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+                </div>
+                <label class="flex items-center gap-2 text-sm"><input type="checkbox" wire:model="categoryActive" class="h-4 w-4 accent-brand-600"> Disponible pour les clients</label>
+                <div class="flex gap-2">
+                    @if ($categoryId)
+                        <button type="button" wire:click="deleteCategory({{ $categoryId }})" wire:confirm="Supprimer cette catégorie ?" class="btn-secondary text-red-600">Supprimer</button>
+                    @endif
+                    <button type="button" wire:click="$set('categoryId', null)" class="btn-secondary ml-auto">Annuler</button>
+                    <button class="btn-primary">Enregistrer</button>
+                </div>
+            </form>
+        </div>
+    @endif
+
+    {{-- Fenêtre plat --}}
     @if ($editingId !== null)
         <div class="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" wire:click.self="$set('editingId', null)">
             <form wire:submit="saveProduct" class="max-h-[92vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl">
-                <h3 class="text-lg font-bold">{{ $editingId ? 'Modifier le produit' : 'Nouveau produit' }}</h3>
+                <h3 class="text-lg font-bold">{{ $editingId ? 'Modifier le plat' : 'Nouveau plat' }}</h3>
+
+                {{-- Photo --}}
+                @php
+                    $current = $this->editingProduct?->photoUrl();
+                    $preview = $photo && ! $errors->has('photo') ? $photo->temporaryUrl() : ($removePhoto ? null : $current);
+                @endphp
+                <div class="flex items-center gap-4">
+                    @if ($preview)
+                        <img src="{{ $preview }}" class="h-24 w-24 rounded-2xl object-cover" alt="Photo du plat">
+                    @else
+                        <div class="flex h-24 w-24 items-center justify-center rounded-2xl border-2 border-dashed border-gray-300 text-xs text-gray-400">Aucune photo</div>
+                    @endif
+                    <div class="space-y-2">
+                        <label class="btn-secondary btn-sm cursor-pointer">
+                            {{ $preview ? 'Changer la photo' : 'Ajouter une photo' }}
+                            <input type="file" wire:model="photo" accept="image/jpeg,image/png,image/webp" class="hidden">
+                        </label>
+                        @if ($preview)
+                            <button type="button" wire:click="$set('photo', null); $set('removePhoto', true)" class="block text-xs text-red-600">Retirer la photo</button>
+                        @endif
+                        <div wire:loading wire:target="photo" class="text-xs text-gray-500">Envoi de la photo…</div>
+                        <p class="text-xs text-gray-400">JPG, PNG ou WebP, 3 Mo max.</p>
+                        @error('photo')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                    </div>
+                </div>
+
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="sm:col-span-2">
                         <label class="label">Nom</label>
@@ -71,12 +153,21 @@
                         <label class="label">Description</label>
                         <textarea wire:model="form.description" rows="2" class="input"></textarea>
                     </div>
+                </div>
+
+                <div class="grid gap-3 rounded-xl bg-gray-50 p-3 sm:grid-cols-2">
+                    <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" wire:model="form.available" class="h-4 w-4 accent-brand-600"> Disponible</label>
                     <div>
-                        <label class="label">Photo</label>
-                        <input type="file" wire:model="photo" accept="image/*" class="text-sm">
-                        @error('photo')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+                        <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" wire:model.live="form.track_stock" class="h-4 w-4 accent-brand-600"> Gérer le stock</label>
+                        @if ($form['track_stock'] ?? false)
+                            <div class="mt-2 flex items-center gap-2">
+                                <input type="number" min="0" wire:model="form.stock" class="input w-28!" placeholder="Quantité">
+                                <span class="text-xs text-gray-500">portions restantes</span>
+                            </div>
+                            @error('form.stock')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+                        @endif
                     </div>
-                    <label class="flex items-center gap-2 self-end text-sm"><input type="checkbox" wire:model="form.available" class="accent-brand-600"> Disponible</label>
+                    <p class="text-xs text-gray-500 sm:col-span-2">Avec le stock, chaque commande retire les portions ; une annulation ou une expiration les remet. À 0, le plat passe en rupture automatiquement.</p>
                 </div>
 
                 <div>
@@ -84,7 +175,7 @@
                         <span class="font-semibold">Choix proposés au client</span>
                         <button type="button" wire:click="addGroup" class="btn-secondary btn-sm">+ Ajouter un choix</button>
                     </div>
-                    <p class="mb-2 text-xs text-gray-500">Ex. : « Accompagnement » avec Attiéké, Alloco (+500)… </p>
+                    <p class="mb-2 text-xs text-gray-500">Ex. : « Accompagnement » avec Attiéké, Alloco (+500)…</p>
                     @foreach ($groups as $i => $group)
                         <div wire:key="grp-{{ $i }}" class="mb-3 rounded-xl border border-gray-200 p-3">
                             <div class="flex flex-wrap items-center gap-2">
@@ -111,10 +202,10 @@
 
                 <div class="flex gap-2">
                     @if ($editingId)
-                        <button type="button" wire:click="deleteProduct" wire:confirm="Supprimer ce produit ?" class="btn-secondary text-red-600">Supprimer</button>
+                        <button type="button" wire:click="deleteProduct" wire:confirm="Supprimer ce plat ?" class="btn-secondary text-red-600">Supprimer</button>
                     @endif
                     <button type="button" wire:click="$set('editingId', null)" class="btn-secondary ml-auto">Annuler</button>
-                    <button class="btn-primary" wire:loading.attr="disabled">Enregistrer</button>
+                    <button class="btn-primary" wire:loading.attr="disabled" wire:target="saveProduct, photo">Enregistrer</button>
                 </div>
             </form>
         </div>

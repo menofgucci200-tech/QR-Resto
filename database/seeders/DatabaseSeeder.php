@@ -42,6 +42,11 @@ class DatabaseSeeder extends Seeder
             $resto->paymentMethods()->create(['type' => $type, 'instructions' => $type === PaymentType::Wave ? 'Wave au 07 07 07 07 07' : null]);
         }
 
+        // Ouvert tous les jours de 06:00 à 03:00 le lendemain (maquis-bar)
+        foreach (range(1, 7) as $day) {
+            $resto->openingHours()->create(['day' => $day, 'opens_at' => '06:00', 'closes_at' => '03:00']);
+        }
+
         $salle = $resto->zones()->create(['name' => 'Salle', 'position' => 1]);
         $terrasse = $resto->zones()->create(['name' => 'Terrasse', 'position' => 2]);
         foreach (range(1, 6) as $n) {
@@ -53,10 +58,10 @@ class DatabaseSeeder extends Seeder
 
         $menu = [
             'Plats' => [
-                ['Attiéké poisson braisé', 'Carpe braisée, attiéké, oignons et piment frais', 3500, [
+                ['Attiéké poisson braisé', 'Carpe braisée, attiéké, oignons et piment frais', 3500, 'stock' => 8, [
                     ['Taille du poisson', 1, 1, [['Moyen', 0], ['Gros', 1500]]],
                 ]],
-                ['Poulet braisé', 'Demi-poulet mariné, braisé au feu de bois', 4000, [
+                ['Poulet braisé', 'Demi-poulet mariné, braisé au feu de bois', 4000, 'stock' => 12, [
                     ['Accompagnement', 1, 1, [['Attiéké', 0], ['Alloco', 500], ['Frites', 500]]],
                 ]],
                 ['Garba', 'Attiéké et thon frit, piment et oignons', 1000, []],
@@ -85,8 +90,10 @@ class DatabaseSeeder extends Seeder
         $position = 0;
         foreach ($menu as $categoryName => $products) {
             $category = $resto->categories()->create(['name' => $categoryName, 'position' => ++$position]);
-            foreach ($products as $p => [$name, $description, $price, $groups]) {
-                $product = $category->products()->create($id + compact('name', 'description', 'price') + ['position' => $p]);
+            foreach ($products as $p => $row) {
+                [$name, $description, $price, $groups] = $row;
+                $stock = $row['stock'] ?? null;
+                $product = $category->products()->create($id + compact('name', 'description', 'price', 'stock') + ['position' => $p]);
                 foreach ($groups as $g => [$groupName, $min, $max, $options]) {
                     $group = $product->optionGroups()->create($id + ['name' => $groupName, 'min_choices' => $min, 'max_choices' => $max, 'position' => $g]);
                     foreach ($options as $o => [$optionName, $extra]) {

@@ -31,6 +31,7 @@ class OrderFlowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->travelTo(now()->setDate(2026, 12, 2)->setTime(12, 0)); // mercredi midi, dans les horaires de démo
         $this->seed(DatabaseSeeder::class);
         $this->orders = app(OrderService::class);
         $this->resto = Establishment::first();

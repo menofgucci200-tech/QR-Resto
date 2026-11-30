@@ -55,6 +55,13 @@ class Dashboard extends Component
             ->groupBy('name')->orderByDesc('qty')->limit(8)->get();
     }
 
+    /** Plats suivis en stock presque épuisés. */
+    #[Computed]
+    public function lowStock()
+    {
+        return \App\Models\Product::whereNotNull('stock')->where('stock', '<=', 5)->orderBy('stock')->get();
+    }
+
     #[Computed]
     public function liveOrders()
     {

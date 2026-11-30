@@ -9,6 +9,7 @@ use App\Livewire\Client\Orders as ClientOrders;
 use App\Livewire\Kitchen\Board as KitchenBoard;
 use App\Livewire\Manager\Dashboard;
 use App\Livewire\Manager\MenuEditor;
+use App\Livewire\Manager\OpeningHours;
 use App\Livewire\Manager\PaymentMethods;
 use App\Livewire\Manager\ServiceDay;
 use App\Livewire\Manager\Settings;
@@ -39,6 +40,7 @@ Route::middleware(['auth', 'tenant'])->group(function () {
         Route::livewire('/paiements', PaymentMethods::class)->name('payments');
         Route::livewire('/personnel', Staff::class)->name('staff');
         Route::livewire('/service', ServiceDay::class)->name('service');
+        Route::livewire('/horaires', OpeningHours::class)->name('hours');
         Route::livewire('/reglages', Settings::class)->name('settings');
     });
 

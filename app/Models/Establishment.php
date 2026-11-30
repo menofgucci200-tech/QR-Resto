@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\AssignmentMode;
+use App\Support\OpeningSchedule;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -25,9 +26,32 @@ class Establishment extends Model
         return $this->status === 'active';
     }
 
+    /** Commandes possibles maintenant : compte actif, interrupteur général ouvert et dans les horaires. */
     public function acceptsOrders(): bool
     {
-        return $this->isActive() && $this->orders_open;
+        return $this->isActive() && $this->orders_open && $this->schedule()->isOpenAt(now());
+    }
+
+    public function schedule(): OpeningSchedule
+    {
+        return new OpeningSchedule(
+            OpeningHour::withoutGlobalScopes()->where('establishment_id', $this->id)->get()
+        );
+    }
+
+    /** Raison de fermeture à afficher au client, ou null si ouvert. */
+    public function closedMessage(): ?string
+    {
+        if (! $this->isActive() || ! $this->orders_open) {
+            return 'L’établissement ne prend pas de commandes en ligne pour le moment.';
+        }
+        $schedule = $this->schedule();
+        if ($schedule->isOpenAt(now())) {
+            return null;
+        }
+        $next = $schedule->nextOpeningLabel(now());
+
+        return 'Fermé pour le moment.'.($next ? ' Réouverture '.$next.'.' : '');
     }
 
     public function users(): HasMany { return $this->hasMany(User::class); }
@@ -38,6 +62,7 @@ class Establishment extends Model
     public function paymentMethods(): HasMany { return $this->hasMany(PaymentMethod::class); }
     public function orders(): HasMany { return $this->hasMany(Order::class); }
     public function services(): HasMany { return $this->hasMany(Service::class); }
+    public function openingHours(): HasMany { return $this->hasMany(OpeningHour::class)->orderBy('day')->orderBy('opens_at'); }
 
     public function currentService(): HasOne
     {

@@ -67,6 +67,8 @@ class OrderService
         $items = $this->buildItems($establishment, $lines);
 
         return DB::transaction(function () use ($seat, $establishment, $items, $paymentMethod, $cashTendered, $clientToken) {
+            $this->reserveStock($items);
+
             $today = now()->toDateString();
             $number = (int) Order::withoutGlobalScopes()
                 ->where('establishment_id', $establishment->id)
@@ -109,10 +111,10 @@ class OrderService
         foreach ($lines as $line) {
             $product = Product::withoutGlobalScopes()
                 ->where('establishment_id', $establishment->id)
-                ->with('optionGroups.options')
+                ->with(['optionGroups.options', 'category' => fn ($q) => $q->withoutGlobalScopes()])
                 ->find($line['product_id']);
 
-            if (! $product || ! $product->available) {
+            if (! $product || ! $product->isOrderable()) {
                 throw new OrderException(($product?->name ?? 'Un produit').' n’est plus disponible.');
             }
 
@@ -145,6 +147,41 @@ class OrderService
         }
 
         return $items;
+    }
+
+    /**
+     * Réserve le stock dès la commande, pour ne jamais vendre plus que ce qui reste.
+     * Le stock revient si la commande est annulée avant préparation ou expire.
+     */
+    private function reserveStock(array $items): void
+    {
+        $quantities = [];
+        foreach ($items as $item) {
+            $quantities[$item['product_id']] = ($quantities[$item['product_id']] ?? 0) + $item['quantity'];
+        }
+
+        $products = Product::withoutGlobalScopes()->whereIn('id', array_keys($quantities))
+            ->whereNotNull('stock')->lockForUpdate()->get();
+
+        foreach ($products as $product) {
+            $wanted = $quantities[$product->id];
+            if ($product->stock < $wanted) {
+                throw new OrderException($product->stock > 0
+                    ? "Il ne reste que {$product->stock} « {$product->name} »."
+                    : "« {$product->name} » est épuisé.");
+            }
+            $product->decrement('stock', $wanted);
+        }
+    }
+
+    private function restoreStock(Order $order, ?OrderItem $only = null): void
+    {
+        $items = $only ? collect([$only]) : $order->items()->get();
+        foreach ($items as $item) {
+            if ($item->product_id) {
+                Product::withoutGlobalScopes()->whereKey($item->product_id)->whereNotNull('stock')->increment('stock', $item->quantity);
+            }
+        }
     }
 
     /** Mode « par table » : le serveur attribué à cette table pour le service en cours. */
@@ -183,13 +220,17 @@ class OrderService
 
         $method = PaymentMethod::where('establishment_id', $order->establishment_id)->findOrFail($paymentMethodId);
 
-        $order->update([
-            'status' => OrderStatus::Paid,
+        $updated = Order::whereKey($order->id)->where('status', OrderStatus::PendingPayment)->update([
+            'status' => OrderStatus::Paid->value,
             'paid_payment_method_id' => $method->id,
             'paid_by_user_id' => $user->id,
             'assigned_user_id' => $order->assigned_user_id ?? $user->id,
             'paid_at' => now(),
         ]);
+        if (! $updated) {
+            throw new OrderException('Cette commande vient de changer d’état. Rafraîchissez l’écran.');
+        }
+        $order->refresh();
     }
 
     public function startPreparing(Order $order): void
@@ -224,6 +265,7 @@ class OrderService
         }
         $this->assertStatus($order, OrderStatus::PendingPayment, 'La commande est déjà payée : adressez-vous au serveur.');
         $order->update(['status' => OrderStatus::Cancelled, 'cancel_reason' => 'Annulée par le client', 'cancelled_at' => now()]);
+        $this->restoreStock($order);
     }
 
     /** Annulation par le personnel : avant paiement pour tous, après paiement pour le gérant seulement. */
@@ -240,12 +282,17 @@ class OrderService
         }
 
         $wasPaid = $order->status !== OrderStatus::PendingPayment;
+        // Plats pas encore cuisinés : ils reviennent en stock.
+        $restock = in_array($order->status, [OrderStatus::PendingPayment, OrderStatus::Paid], true);
         $order->update([
             'status' => OrderStatus::Cancelled,
             'cancel_reason' => $reason,
             'cancelled_by_user_id' => $user->id,
             'cancelled_at' => now(),
         ]);
+        if ($restock) {
+            $this->restoreStock($order);
+        }
 
         ActivityLog::record($wasPaid ? 'order.cancelled_after_payment' : 'order.cancelled', $order, ['reason' => $reason, 'total' => $order->total]);
     }
@@ -261,6 +308,7 @@ class OrderService
             throw new OrderException('C’est le dernier produit : annulez plutôt la commande.');
         }
 
+        $this->restoreStock($order, $item);
         $item->delete();
         $order->recalculateTotal();
         $order->save();
@@ -273,11 +321,22 @@ class OrderService
         $count = 0;
 
         Establishment::query()->each(function (Establishment $establishment) use (&$count) {
-            $count += Order::withoutGlobalScopes()
+            $overdue = Order::withoutGlobalScopes()
                 ->where('establishment_id', $establishment->id)
                 ->where('status', OrderStatus::PendingPayment)
                 ->where('created_at', '<=', now()->subMinutes($establishment->expiration_minutes))
-                ->update(['status' => OrderStatus::Expired->value, 'expired_at' => now()]);
+                ->get();
+
+            foreach ($overdue as $order) {
+                // Mise à jour conditionnelle : si le serveur encaisse au même moment, il gagne.
+                $expired = Order::withoutGlobalScopes()->whereKey($order->id)
+                    ->where('status', OrderStatus::PendingPayment)
+                    ->update(['status' => OrderStatus::Expired->value, 'expired_at' => now()]);
+                if ($expired) {
+                    $this->restoreStock($order);
+                    $count++;
+                }
+            }
         });
 
         return $count;
