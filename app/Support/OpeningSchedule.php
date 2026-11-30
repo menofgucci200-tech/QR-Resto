@@ -11,8 +11,8 @@ use Illuminate\Support\Collection;
  *
  * Ordre de priorité pour une date :
  *   1. exception datée (fermé, ou horaires spéciaux) ;
- *   2. jour de repos hebdomadaire → fermé ;
- *   3. créneaux habituels, identiques tous les jours (aucun créneau = ouvert 24 h/24).
+ *   2. horaires du jour de la semaine (aucun créneau ce jour-là = fermé) ;
+ *   3. aucun horaire défini du tout = ouvert 24 h/24.
  * Un créneau qui ferme plus tôt qu'il n'ouvre se termine après minuit.
  */
 class OpeningSchedule
@@ -24,19 +24,19 @@ class OpeningSchedule
     private array $exceptions;
 
     /**
-     * @param  list<array{0:string, 1:string}>  $slots  créneaux habituels [ouverture, fermeture]
-     * @param  list<int>  $closedWeekdays  1 = lundi … 7 = dimanche
+     * @param  array<int, list<array{0:string, 1:string}>>  $week  créneaux par jour (1 = lundi … 7 = dimanche)
      * @param  Collection<int, ScheduleException>  $exceptions
      */
-    public function __construct(private array $slots, private array $closedWeekdays, Collection $exceptions)
+    public function __construct(private array $week, Collection $exceptions)
     {
+        $this->week = array_filter($week);
         $this->exceptions = $exceptions->keyBy(fn ($e) => $e->date->toDateString())->all();
     }
 
-    /** Des horaires, des jours de repos ou des exceptions limitent les commandes. */
+    /** Des horaires ou des exceptions limitent les commandes. */
     public function isRestricted(): bool
     {
-        return $this->slots !== [] || $this->closedWeekdays !== [] || $this->exceptions !== [];
+        return $this->week !== [] || $this->exceptions !== [];
     }
 
     /** Créneaux effectifs d'une date. */
@@ -45,11 +45,11 @@ class OpeningSchedule
         if ($exception = $this->exceptionFor($date)) {
             return $exception->isClosed() ? [] : [[$exception->opens_at, $exception->closes_at]];
         }
-        if (in_array($date->dayOfWeekIso, $this->closedWeekdays, true)) {
-            return [];
+        if ($this->week === []) {
+            return [['00:00', '00:00']];
         }
 
-        return $this->slots ?: [['00:00', '00:00']];
+        return $this->week[$date->dayOfWeekIso] ?? [];
     }
 
     public function exceptionFor(CarbonInterface $date): ?ScheduleException
@@ -127,23 +127,16 @@ class OpeningSchedule
         return $from === $to ? '24 h/24' : $from.' – '.$to;
     }
 
-    /** Horaires habituels lisibles : « 11:00 – 15:00, 18:00 – 23:00 ». */
-    public function regularLabel(): string
+    /** Horaires de la semaine lisibles : [1 => '08:00 – 12:00', 2 => null (fermé), …]. */
+    public function weekSummary(): array
     {
-        return $this->slots
-            ? collect($this->slots)->map(fn ($s) => self::slotLabel($s[0], $s[1]))->implode(', ')
-            : '24 h/24';
-    }
-
-    /** « Fermé le dimanche », « Fermé le lundi et le mardi », ou null. */
-    public function closedDaysLabel(): ?string
-    {
-        if (! $this->closedWeekdays) {
-            return null;
+        $summary = [];
+        foreach (array_keys(self::DAYS) as $day) {
+            $slots = $this->week === [] ? [['00:00', '00:00']] : ($this->week[$day] ?? []);
+            $summary[$day] = $slots ? collect($slots)->map(fn ($s) => self::slotLabel($s[0], $s[1]))->implode(', ') : null;
         }
-        $names = collect($this->closedWeekdays)->sort()->map(fn ($d) => 'le '.self::DAYS[$d])->values();
 
-        return 'Fermé '.($names->count() > 1 ? $names->slice(0, -1)->implode(', ').' et '.$names->last() : $names->first());
+        return $summary;
     }
 
     /** Exceptions à venir (aujourd'hui inclus), triées par date. */

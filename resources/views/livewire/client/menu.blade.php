@@ -7,16 +7,26 @@
 @endphp
 <div class="mx-auto min-h-screen max-w-lg bg-white pb-28">
     {{-- En-tête --}}
-    <header class="bg-brand-600 px-4 pt-5 pb-4 text-white">
-        <div class="flex items-start justify-between gap-3">
-            <div>
-                <h1 class="text-xl font-bold">{{ $establishment->name }}</h1>
-                @if ($establishment->address)<p class="text-sm text-brand-100">{{ $establishment->address }}</p>@endif
+    <header class="relative overflow-hidden bg-brand-600 px-4 pb-4 text-white {{ $establishment->coverUrl() ? 'pt-24' : 'pt-5' }}">
+        @if ($establishment->coverUrl())
+            <img src="{{ $establishment->coverUrl() }}" alt="" class="absolute inset-0 h-full w-full object-cover">
+            <div class="absolute inset-0 bg-linear-to-t from-brand-700/95 via-brand-700/70 to-brand-700/20"></div>
+        @endif
+        <div class="relative flex items-start justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-3">
+                @if ($establishment->logoUrl())
+                    <img src="{{ $establishment->logoUrl() }}" alt="{{ $establishment->name }}" class="h-14 w-14 shrink-0 rounded-2xl bg-white object-contain p-1 shadow-md">
+                @endif
+                <div class="min-w-0">
+                    <h1 class="text-xl font-bold leading-tight">{{ $establishment->name }}</h1>
+                    @if ($establishment->tagline)<p class="text-sm text-white/90">{{ $establishment->tagline }}</p>@endif
+                    @if ($establishment->address)<p class="text-xs text-white/75">{{ $establishment->address }}</p>@endif
+                </div>
             </div>
-            <span class="shrink-0 rounded-full bg-white/20 px-3 py-1 text-sm font-semibold">{{ $seat->label() }}</span>
+            <span class="shrink-0 rounded-full bg-white/20 px-3 py-1 text-sm font-semibold backdrop-blur">{{ $seat->label() }}</span>
         </div>
         @if ($this->activeOrdersCount > 0)
-            <a href="{{ route('client.orders', $token) }}" wire:navigate class="mt-3 flex items-center justify-between rounded-xl bg-white/15 px-3 py-2 text-sm font-medium">
+            <a href="{{ route('client.orders', $token) }}" wire:navigate class="relative mt-3 flex items-center justify-between rounded-xl bg-white/15 px-3 py-2 text-sm font-medium">
                 <span>Suivre mes commandes en cours ({{ $this->activeOrdersCount }})</span><span>→</span>
             </a>
         @endif
@@ -33,10 +43,13 @@
         <details class="mx-4 mt-3 rounded-xl border border-gray-100 px-4 py-2 text-sm">
             <summary class="font-medium text-gray-700">Horaires d’ouverture</summary>
             <div class="mt-2 space-y-1">
-                <div class="flex justify-between gap-3"><span>Tous les jours</span><span class="text-right">{{ $schedule->regularLabel() }}</span></div>
-                @if ($closedDays = $schedule->closedDaysLabel())
-                    <div class="text-gray-500">{{ $closedDays }}</div>
-                @endif
+                @foreach ($schedule->weekSummary() as $day => $hours)
+                    <div class="flex justify-between gap-3 {{ $day === now()->dayOfWeekIso ? 'font-semibold' : '' }}">
+                        <span class="capitalize">{{ \App\Support\OpeningSchedule::DAYS[$day] }}</span>
+                        <span class="text-right {{ $hours ? '' : 'text-gray-400' }}">{{ $hours ?: 'Fermé' }}</span>
+                    </div>
+                @endforeach
+                @if ($upcoming->isNotEmpty())<div class="pt-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Exceptions</div>@endif
                 @foreach ($upcoming as $exception)
                     <div class="flex justify-between gap-3 {{ $exception->isClosed() ? 'text-red-600' : 'text-green-700' }}">
                         <span class="first-letter:uppercase">{{ \App\Support\OpeningSchedule::dateLabel($exception->date) }}@if ($exception->label) · {{ $exception->label }}@endif</span>
@@ -136,9 +149,10 @@
             <h3 class="mt-6 mb-2 font-bold">Comment allez-vous payer ?</h3>
             <div class="space-y-2">
                 @foreach ($this->paymentMethods as $method)
-                    <label wire:key="pm-{{ $method->id }}" class="flex cursor-pointer items-start gap-3 rounded-xl border p-3 {{ $paymentMethodId === $method->id ? 'border-brand-500 bg-brand-50' : 'border-gray-200' }}">
-                        <input type="radio" wire:model.live="paymentMethodId" value="{{ $method->id }}" class="mt-1 accent-brand-600">
-                        <span>
+                    <label wire:key="pm-{{ $method->id }}" class="flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition {{ $paymentMethodId === $method->id ? 'border-brand-500 bg-brand-50' : 'border-gray-200 hover:bg-gray-50' }}">
+                        <input type="radio" wire:model.live="paymentMethodId" value="{{ $method->id }}" class="accent-brand-600">
+                        <x-payment-logo :type="$method->type" class="h-10 w-10" />
+                        <span class="min-w-0">
                             <span class="block font-medium">{{ $method->label() }}</span>
                             @if ($method->instructions)<span class="block text-xs text-gray-500">{{ $method->instructions }}</span>@endif
                         </span>

@@ -48,6 +48,22 @@ class PagesTest extends TestCase
     {
         $manager = User::where('phone', '0700000001')->first();
         $this->actingAs($manager)->get('/gerant/tables/qr-codes.pdf')->assertOk()->assertHeader('content-type', 'application/pdf');
+
+        $table = \App\Models\DiningTable::where('number', 1)->first();
+        foreach (['autocollant', 'chevalet', 'carte', 'inconnu'] as $model) {
+            $response = $this->actingAs($manager)->get("/gerant/tables/qr-codes.pdf?modele=$model&table={$table->id}");
+            $response->assertOk()->assertHeader('content-type', 'application/pdf');
+            $this->assertStringStartsWith('%PDF', $response->getContent());
+            $this->assertLessThan(300_000, strlen($response->getContent()), "PDF $model trop lourd");
+        }
+        $this->actingAs($manager)->get('/gerant/tables')->assertOk()->assertSee('Chevalet')->assertSee('Carte photo');
+
+        // Logos des moyens de paiement
+        $this->actingAs($manager)->get('/gerant/paiements')->assertOk()
+            ->assertSee('images/paiements/wave.png')->assertSee('images/paiements/cash.svg');
+        foreach (\App\Enums\PaymentType::cases() as $type) {
+            $this->assertFileExists(public_path($type->logoPath()));
+        }
     }
 
     public function test_guests_are_redirected_to_login(): void

@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use App\Enums\AssignmentMode;
+use App\Support\Branding;
 use App\Support\OpeningSchedule;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Storage;
 
 class Establishment extends Model
 {
@@ -18,7 +20,6 @@ class Establishment extends Model
             'assignment_mode' => AssignmentMode::class,
             'orders_open' => 'boolean',
             'subscription_ends_at' => 'date',
-            'closed_weekdays' => 'array',
         ];
     }
 
@@ -35,12 +36,43 @@ class Establishment extends Model
 
     public function schedule(): OpeningSchedule
     {
-        $slots = OpeningSlot::withoutGlobalScopes()->where('establishment_id', $this->id)
-            ->orderBy('opens_at')->get()->map(fn ($s) => [$s->opens_at, $s->closes_at])->all();
+        $week = OpeningSlot::withoutGlobalScopes()->where('establishment_id', $this->id)
+            ->orderBy('day')->orderBy('opens_at')->get()
+            ->groupBy('day')->map(fn ($slots) => $slots->map(fn ($s) => [$s->opens_at, $s->closes_at])->all())->all();
         $exceptions = ScheduleException::withoutGlobalScopes()->where('establishment_id', $this->id)
             ->whereBetween('date', [now()->subDay()->toDateString(), now()->addDays(60)->toDateString()])->get();
 
-        return new OpeningSchedule($slots, array_map('intval', $this->closed_weekdays ?? []), $exceptions);
+        return new OpeningSchedule($week, $exceptions);
+    }
+
+    // ---------- Identité visuelle ----------
+
+    public function logoUrl(): ?string
+    {
+        return $this->logo_path ? Storage::disk('public')->url($this->logo_path) : null;
+    }
+
+    public function coverUrl(): ?string
+    {
+        return $this->cover_path ? Storage::disk('public')->url($this->cover_path) : null;
+    }
+
+    public function brandVars(): string
+    {
+        return Branding::cssVars($this->brand_color);
+    }
+
+    /** Initiales affichées quand il n'y a pas de logo (« Maquis Chez Tantie » → « MC »). */
+    public function initials(): string
+    {
+        return collect(preg_split('/\s+/', trim($this->name)))->filter()->take(2)
+            ->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode('') ?: 'QR';
+    }
+
+    /** Page de connexion aux couleurs de l'établissement. */
+    public function loginUrl(): string
+    {
+        return route('login.establishment', $this->slug);
     }
 
     /** Raison de fermeture à afficher au client, ou null si ouvert. */
@@ -70,7 +102,7 @@ class Establishment extends Model
     public function paymentMethods(): HasMany { return $this->hasMany(PaymentMethod::class); }
     public function orders(): HasMany { return $this->hasMany(Order::class); }
     public function services(): HasMany { return $this->hasMany(Service::class); }
-    public function openingSlots(): HasMany { return $this->hasMany(OpeningSlot::class)->orderBy('opens_at'); }
+    public function openingSlots(): HasMany { return $this->hasMany(OpeningSlot::class)->orderBy('day')->orderBy('opens_at'); }
     public function scheduleExceptions(): HasMany { return $this->hasMany(ScheduleException::class)->orderBy('date'); }
 
     public function currentService(): HasOne

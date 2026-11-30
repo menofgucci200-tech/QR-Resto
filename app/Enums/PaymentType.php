@@ -22,4 +22,25 @@ enum PaymentType: string
             self::Card => 'Carte bancaire (terminal)',
         };
     }
+
+    /** Libellé court pour les supports imprimés et les badges. */
+    public function shortLabel(): string
+    {
+        return $this === self::Card ? 'Carte bancaire' : $this->label();
+    }
+
+    /** Logo dans public/images/paiements (icône neutre pour les espèces et la carte). */
+    public function logoPath(): string
+    {
+        return 'images/paiements/'.match ($this) {
+            self::Cash => 'cash.svg',
+            self::Card => 'card.svg',
+            default => $this->value.'.png',
+        };
+    }
+
+    public function logoUrl(): string
+    {
+        return asset($this->logoPath());
+    }
 }

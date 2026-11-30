@@ -2,9 +2,14 @@
 <div class="mx-auto min-h-screen max-w-lg bg-white pb-10" wire:poll.5s>
     <header class="bg-brand-600 px-4 pt-5 pb-4 text-white">
         <div class="flex items-start justify-between gap-3">
-            <div>
-                <h1 class="text-xl font-bold">Mes commandes</h1>
-                <p class="text-sm text-brand-100">{{ $this->seat->establishment->name }}</p>
+            <div class="flex min-w-0 items-center gap-3">
+                @if ($this->seat->establishment->logoUrl())
+                    <img src="{{ $this->seat->establishment->logoUrl() }}" alt="" class="h-11 w-11 shrink-0 rounded-xl bg-white object-contain p-1 shadow">
+                @endif
+                <div class="min-w-0">
+                    <h1 class="text-xl font-bold">Mes commandes</h1>
+                    <p class="truncate text-sm text-white/85">{{ $this->seat->establishment->name }}</p>
+                </div>
             </div>
             <span class="shrink-0 rounded-full bg-white/20 px-3 py-1 text-sm font-semibold">{{ $this->seat->label() }}</span>
         </div>
@@ -38,7 +43,7 @@
                 @if ($order->status === OrderStatus::PendingPayment)
                     <div class="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
                         <div class="font-semibold">Un serveur arrive pour encaisser @fcfa($order->total)</div>
-                        <div>Paiement prévu : {{ $order->chosenPaymentMethod?->label() }}
+                        <div>Paiement prévu : @if ($order->chosenPaymentMethod)<x-payment-logo :type="$order->chosenPaymentMethod->type" class="mx-0.5 inline h-5 w-5 rounded align-[-5px]" />@endif{{ $order->chosenPaymentMethod?->label() }}
                             @if ($order->cash_tendered) · billet de @fcfa($order->cash_tendered) @endif
                         </div>
                         @if ($order->chosenPaymentMethod?->instructions)<div class="text-xs">{{ $order->chosenPaymentMethod->instructions }}</div>@endif

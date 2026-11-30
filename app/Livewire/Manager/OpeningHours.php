@@ -20,14 +20,11 @@ class OpeningHours extends Component
 {
     private const TIME = ['required', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'];
 
-    /** Sans horaires, les commandes sont possibles à toute heure (hors repos et fermetures). */
+    /** Sans horaires, les commandes sont possibles à toute heure (hors fermetures exceptionnelles). */
     public bool $useSchedule = true;
 
-    /** @var list<array{from:string, to:string}> créneaux appliqués tous les jours */
-    public array $ranges = [];
-
-    /** @var list<int> jours de repos hebdomadaires, 1 = lundi … 7 = dimanche */
-    public array $closedWeekdays = [];
+    /** @var array<int, array{open:bool, ranges:list<array{from:string, to:string}>}> 1 = lundi … 7 = dimanche */
+    public array $days = [];
 
     // Nouvelle exception
     public string $exDate = '';
@@ -38,11 +35,16 @@ class OpeningHours extends Component
 
     public function mount(): void
     {
-        $this->ranges = OpeningSlot::orderBy('opens_at')->get()
-            ->map(fn ($s) => ['from' => $s->opens_at, 'to' => $s->closes_at])->all();
-        $this->useSchedule = $this->ranges !== [];
-        $this->ranges = $this->ranges ?: [['from' => '11:00', 'to' => '23:00']];
-        $this->closedWeekdays = array_map('intval', auth()->user()->establishment->closed_weekdays ?? []);
+        $slots = OpeningSlot::orderBy('opens_at')->get();
+        $this->useSchedule = $slots->isNotEmpty();
+
+        foreach (array_keys(OpeningSchedule::DAYS) as $day) {
+            $ranges = $slots->where('day', $day)->map(fn ($s) => ['from' => $s->opens_at, 'to' => $s->closes_at])->values()->all();
+            $this->days[$day] = [
+                'open' => $ranges !== [] || ! $this->useSchedule,
+                'ranges' => $ranges ?: [['from' => '08:00', 'to' => '22:00']],
+            ];
+        }
     }
 
     #[Computed]
@@ -51,45 +53,60 @@ class OpeningHours extends Component
         return ScheduleException::where('date', '>=', today()->toDateString())->orderBy('date')->get();
     }
 
-    public function addSlot(): void
+    public function addSlot(int $day): void
     {
-        $this->ranges[] = ['from' => '18:00', 'to' => '23:00'];
+        $this->days[$day]['ranges'][] = ['from' => '18:00', 'to' => '23:00'];
     }
 
-    public function removeSlot(int $i): void
+    public function removeSlot(int $day, int $i): void
     {
-        unset($this->ranges[$i]);
-        $this->ranges = array_values($this->ranges) ?: [['from' => '11:00', 'to' => '23:00']];
+        unset($this->days[$day]['ranges'][$i]);
+        $this->days[$day]['ranges'] = array_values($this->days[$day]['ranges']);
+        if ($this->days[$day]['ranges'] === []) {
+            $this->days[$day] = ['open' => false, 'ranges' => [['from' => '08:00', 'to' => '22:00']]];
+        }
     }
 
-    public function toggleWeekday(int $day): void
+    /** Recopie les horaires d'un jour sur toute la semaine. */
+    public function copyToAll(int $day): void
     {
-        $this->closedWeekdays = in_array($day, $this->closedWeekdays, true)
-            ? array_values(array_diff($this->closedWeekdays, [$day]))
-            : [...$this->closedWeekdays, $day];
-        sort($this->closedWeekdays);
+        foreach (array_keys(OpeningSchedule::DAYS) as $d) {
+            $this->days[$d] = $this->days[$day];
+        }
     }
 
     public function save(): void
     {
-        if ($this->useSchedule) {
-            $this->validate(['ranges.*.from' => self::TIME, 'ranges.*.to' => self::TIME],
-                ['regex' => 'Heure invalide (format HH:MM).'], ['ranges.*.from' => 'ouverture', 'ranges.*.to' => 'fermeture']);
-        }
-        if (count($this->closedWeekdays) >= 7) {
-            $this->addError('weekdays', 'Gardez au moins un jour d’ouverture dans la semaine.');
+        if (! $this->useSchedule) {
+            OpeningSlot::query()->delete();
+            ActivityLog::record('establishment.hours_updated', auth()->user()->establishment);
+            session()->flash('success', 'Horaires enregistrés : commandes possibles à toute heure.');
 
             return;
         }
 
-        DB::transaction(function () {
+        $openDays = array_filter($this->days, fn ($d) => $d['open']);
+        $rules = [];
+        foreach (array_keys($openDays) as $day) {
+            $rules["days.$day.ranges.*.from"] = self::TIME;
+            $rules["days.$day.ranges.*.to"] = self::TIME;
+        }
+        $this->validate($rules, ['regex' => 'Heure invalide (format HH:MM).'], [
+            'days.*.ranges.*.from' => 'ouverture', 'days.*.ranges.*.to' => 'fermeture',
+        ]);
+        if ($openDays === []) {
+            $this->addError('days', 'Ouvrez au moins un jour, ou décochez « Limiter les commandes à certaines heures ».');
+
+            return;
+        }
+
+        DB::transaction(function () use ($openDays) {
             OpeningSlot::query()->delete();
-            if ($this->useSchedule) {
-                foreach (collect($this->ranges)->unique(fn ($s) => $s['from'].$s['to']) as $slot) {
-                    OpeningSlot::create(['opens_at' => $slot['from'], 'closes_at' => $slot['to']]);
+            foreach ($openDays as $day => $data) {
+                foreach (collect($data['ranges'])->unique(fn ($r) => $r['from'].$r['to']) as $range) {
+                    OpeningSlot::create(['day' => $day, 'opens_at' => $range['from'], 'closes_at' => $range['to']]);
                 }
             }
-            auth()->user()->establishment->update(['closed_weekdays' => $this->closedWeekdays ?: null]);
         });
 
         ActivityLog::record('establishment.hours_updated', auth()->user()->establishment);

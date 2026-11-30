@@ -1,6 +1,7 @@
 @php
     use App\Enums\Role;
     $user = auth()->user();
+    $brand = $user->establishment;
     $links = match ($user->role) {
         Role::Manager => [
             ['manager.dashboard', 'Tableau de bord'],
@@ -23,7 +24,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#ea580c">
+    @include('partials.brand-head', ['brand' => $brand ?? null])
     <title>{{ $title ?? config('app.name') }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
@@ -31,7 +32,11 @@
 <body class="min-h-screen bg-gray-100 font-sans text-gray-900 antialiased">
     <header class="sticky top-0 z-30 border-b border-gray-200 bg-white">
         <div class="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3">
-            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-sm font-bold text-white">QR</div>
+            @if ($brand?->logoUrl())
+                <img src="{{ $brand->logoUrl() }}" alt="" class="h-9 w-9 shrink-0 rounded-xl border border-gray-100 object-contain">
+            @else
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-sm font-bold text-white">{{ $brand?->initials() ?? 'QR' }}</div>
+            @endif
             <div class="min-w-0 flex-1">
                 <div class="truncate text-sm font-semibold">{{ $user->establishment?->name ?? 'QR Resto' }}</div>
                 <div class="truncate text-xs text-gray-500">{{ $user->name }} · {{ $user->role->label() }}</div>

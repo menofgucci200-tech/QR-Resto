@@ -26,6 +26,7 @@ Route::livewire('/t/{token}/commandes', ClientOrders::class)->name('client.order
 
 // Personnel
 Route::livewire('/connexion', Login::class)->middleware('guest')->name('login');
+Route::livewire('/connexion/{slug}', Login::class)->middleware('guest')->name('login.establishment');
 Route::post('/deconnexion', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 
 Route::middleware(['auth', 'tenant'])->group(function () {

@@ -36,7 +36,7 @@
                         </ul>
                         <div class="mt-3 rounded-xl bg-gray-50 p-3 text-sm">
                             <div class="flex justify-between text-base font-bold"><span>À encaisser</span><span>@fcfa($order->total)</span></div>
-                            <div class="text-gray-600">{{ $order->chosenPaymentMethod?->label() }}
+                            <div class="text-gray-600">@if ($order->chosenPaymentMethod)<x-payment-logo :type="$order->chosenPaymentMethod->type" class="mr-1 inline h-5 w-5 rounded align-[-5px]" />@endif{{ $order->chosenPaymentMethod?->label() }}
                                 @if ($order->cash_tendered) · billet de @fcfa($order->cash_tendered) → <b>monnaie @fcfa($order->cash_tendered - $order->total)</b>@endif
                             </div>
                         </div>
@@ -109,6 +109,7 @@
                     @foreach ($this->paymentMethods as $method)
                         <label wire:key="pay-{{ $method->id }}" class="flex cursor-pointer items-center gap-3 rounded-xl border p-3 {{ $payMethodId === $method->id ? 'border-green-500 bg-green-50' : 'border-gray-200' }}">
                             <input type="radio" wire:model.live="payMethodId" value="{{ $method->id }}" class="accent-green-600">
+                            <x-payment-logo :type="$method->type" class="h-8 w-8" />
                             <span class="font-medium">{{ $method->label() }}</span>
                             @if ($method->id === $paying->chosen_payment_method_id)<span class="ml-auto text-xs text-gray-500">choisi par le client</span>@endif
                         </label>

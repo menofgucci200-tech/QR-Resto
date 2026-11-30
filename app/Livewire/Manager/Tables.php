@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Manager;
 
+use App\Http\Controllers\QrPdfController;
 use App\Models\ActivityLog;
 use App\Models\DiningTable;
 use App\Models\Order;
@@ -19,6 +20,9 @@ use Livewire\Component;
 class Tables extends Component
 {
     public string $newZone = '';
+
+    /** Modèle de support QR choisi pour l'impression (voir QrPdfController::MODELS). */
+    public string $printModel = 'autocollant';
 
     public string $tableNumber = '';
     public ?int $tableZone = null;
@@ -129,6 +133,13 @@ class Tables extends Component
 
     public function render()
     {
-        return view('livewire.manager.tables');
+        if (! array_key_exists($this->printModel, QrPdfController::MODELS)) {
+            $this->printModel = 'autocollant';
+        }
+
+        return view('livewire.manager.tables', [
+            'models' => QrPdfController::MODELS,
+            'establishment' => auth()->user()->establishment,
+        ]);
     }
 }

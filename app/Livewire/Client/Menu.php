@@ -293,6 +293,7 @@ class Menu extends Component
 
     public function render()
     {
-        return view('livewire.client.menu')->title($this->seat->establishment->name);
+        return view('livewire.client.menu')->title($this->seat->establishment->name)
+            ->layoutData(['brand' => $this->seat->establishment]);
     }
 }

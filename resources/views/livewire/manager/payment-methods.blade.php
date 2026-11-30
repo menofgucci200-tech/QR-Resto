@@ -6,8 +6,9 @@
     <div class="card divide-y divide-gray-100 p-0!">
         @foreach ($types as $type)
             <div class="flex flex-wrap items-center gap-3 p-4">
-                <label class="flex w-56 items-center gap-2 font-medium">
-                    <input type="checkbox" wire:model="methods.{{ $type->value }}.active" class="h-4 w-4 accent-brand-600"> {{ $type->label() }}
+                <label class="flex w-64 items-center gap-3 font-medium">
+                    <input type="checkbox" wire:model="methods.{{ $type->value }}.active" class="h-4 w-4 accent-brand-600">
+                    <x-payment-logo :type="$type" class="h-9 w-9" /> {{ $type->label() }}
                 </label>
                 <input wire:model="methods.{{ $type->value }}.instructions" class="input flex-1" placeholder="Consigne (facultatif)">
             </div>

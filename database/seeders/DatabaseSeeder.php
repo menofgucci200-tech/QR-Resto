@@ -42,8 +42,10 @@ class DatabaseSeeder extends Seeder
             $resto->paymentMethods()->create(['type' => $type, 'instructions' => $type === PaymentType::Wave ? 'Wave au 07 07 07 07 07' : null]);
         }
 
-        // Ouvert tous les jours de 06:00 à 03:00 (maquis-bar), fermé à Noël
-        $resto->openingSlots()->create(['opens_at' => '06:00', 'closes_at' => '03:00']);
+        // Ouvert du lundi au dimanche de 06:00 à 03:00 (maquis-bar), fermé à Noël
+        foreach (range(1, 7) as $day) {
+            $resto->openingSlots()->create(['day' => $day, 'opens_at' => '06:00', 'closes_at' => '03:00']);
+        }
         $christmas = today()->setDate(today()->year, 12, 25);
         $resto->scheduleExceptions()->create([
             'date' => ($christmas->isPast() ? $christmas->addYear() : $christmas)->toDateString(), 'type' => 'closed', 'label' => 'Noël',

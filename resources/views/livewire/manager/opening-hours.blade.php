@@ -1,7 +1,7 @@
 <div class="max-w-3xl space-y-4">
     <div>
         <h1 class="text-xl font-bold">Horaires d’ouverture</h1>
-        <p class="text-sm text-gray-500">Définissez vos horaires une fois : ils s’appliquent tous les jours. Ajoutez ensuite vos jours de repos et vos fermetures ou ouvertures exceptionnelles.</p>
+        <p class="text-sm text-gray-500">Réglez les horaires de chaque jour une fois : ils se répètent chaque semaine. Ajoutez ensuite vos fermetures ou ouvertures exceptionnelles (jours fériés, congés…).</p>
     </div>
     @if (session('success'))<div class="animate-fade-in rounded-xl bg-green-50 px-4 py-3 text-sm text-green-800">{{ session('success') }}</div>@endif
 
@@ -22,56 +22,60 @@
         <a href="{{ route('manager.settings') }}" wire:navigate class="link text-sm font-medium text-brand-700">Interrupteur général →</a>
     </div>
 
-    {{-- Horaires habituels + jours de repos --}}
-    <form wire:submit="save" class="card space-y-5">
+    {{-- Horaires de la semaine --}}
+    <form wire:submit="save" class="card space-y-4">
         <div>
-            <h2 class="font-semibold">Horaires de tous les jours</h2>
+            <h2 class="font-semibold">Horaires de la semaine</h2>
+            <p class="text-sm text-gray-500">Chaque jour a ses propres horaires, répétés toutes les semaines. Décochez un jour pour le fermer.</p>
             <label class="mt-2 flex items-center gap-2 text-sm">
                 <input type="checkbox" wire:model.live="useSchedule" class="h-4 w-4 accent-brand-600">
                 Limiter les commandes à certaines heures <span class="text-gray-400">(sinon : 24 h/24)</span>
             </label>
         </div>
+        @error('days')<div class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">{{ $message }}</div>@enderror
 
         @if ($useSchedule)
-            <div class="space-y-2">
-                @foreach ($ranges as $i => $slot)
-                    <div wire:key="slot-{{ $i }}" class="animate-fade-in flex flex-wrap items-center gap-2">
-                        <span class="w-6 text-sm text-gray-400">De</span>
-                        <input type="time" wire:model="ranges.{{ $i }}.from" class="input w-32!" aria-label="Ouverture">
-                        <span class="text-sm text-gray-400">à</span>
-                        <input type="time" wire:model="ranges.{{ $i }}.to" class="input w-32!" aria-label="Fermeture">
-                        @if (count($ranges) > 1)
-                            <button type="button" wire:click="removeSlot({{ $i }})" class="rounded-lg px-2 py-1 text-gray-400 transition hover:bg-red-50 hover:text-red-600" title="Retirer ce créneau">×</button>
-                        @endif
+            <div class="-mx-4 divide-y divide-gray-100 border-y border-gray-100">
+                @foreach ($dayNames as $day => $name)
+                    <div wire:key="day-{{ $day }}" class="flex flex-wrap items-start gap-3 px-4 py-3 transition-colors hover:bg-gray-50">
+                        <label class="flex w-32 items-center gap-2 pt-2 font-medium capitalize">
+                            <input type="checkbox" wire:model.live="days.{{ $day }}.open" class="h-4 w-4 accent-brand-600"> {{ $name }}
+                        </label>
+                        <div class="flex-1 space-y-2">
+                            @if ($days[$day]['open'])
+                                @foreach ($days[$day]['ranges'] as $i => $range)
+                                    <div wire:key="r-{{ $day }}-{{ $i }}" class="animate-fade-in flex flex-wrap items-center gap-2">
+                                        <span class="text-sm text-gray-400">De</span>
+                                        <input type="time" wire:model="days.{{ $day }}.ranges.{{ $i }}.from" class="input w-32!" aria-label="Ouverture {{ $name }}">
+                                        <span class="text-sm text-gray-400">à</span>
+                                        <input type="time" wire:model="days.{{ $day }}.ranges.{{ $i }}.to" class="input w-32!" aria-label="Fermeture {{ $name }}">
+                                        <button type="button" wire:click="removeSlot({{ $day }}, {{ $i }})" class="rounded-lg px-2 py-1 text-gray-400 transition hover:bg-red-50 hover:text-red-600" title="Retirer ce créneau">×</button>
+                                    </div>
+                                    @error("days.$day.ranges.$i.from")<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                                    @error("days.$day.ranges.$i.to")<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                                @endforeach
+                                <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                                    <button type="button" wire:click="addSlot({{ $day }})" class="link font-medium text-brand-700">+ Créneau</button>
+                                    <button type="button" wire:click="copyToAll({{ $day }})" wire:confirm="Appliquer les horaires du {{ $name }} à toute la semaine ?" class="link text-gray-500 hover:text-gray-800">Copier sur toute la semaine</button>
+                                </div>
+                            @else
+                                <p class="pt-2 text-sm text-gray-400">Fermé</p>
+                            @endif
+                        </div>
                     </div>
-                    @error("ranges.$i.from")<p class="text-sm text-red-600">{{ $message }}</p>@enderror
-                    @error("ranges.$i.to")<p class="text-sm text-red-600">{{ $message }}</p>@enderror
                 @endforeach
-                <button type="button" wire:click="addSlot" class="link text-sm font-medium text-brand-700">+ Ajouter un créneau (ex. midi et soir)</button>
             </div>
+            <p class="text-xs text-gray-500">Plusieurs créneaux par jour sont possibles (midi et soir).</p>
         @endif
 
-        <div>
-            <h2 class="font-semibold">Jours de repos</h2>
-            <p class="text-sm text-gray-500">Touchez un jour pour le marquer fermé chaque semaine.</p>
-            <div class="mt-2 flex flex-wrap gap-2">
-                @foreach ($dayNames as $day => $name)
-                    @php $closed = in_array($day, $closedWeekdays, true); @endphp
-                    <button type="button" wire:click="toggleWeekday({{ $day }})" aria-pressed="{{ $closed ? 'true' : 'false' }}"
-                        class="chip capitalize {{ $closed ? 'border-red-200 bg-red-50 text-red-700 line-through' : 'border-gray-200 bg-white text-gray-700' }}">{{ $name }}</button>
-                @endforeach
-            </div>
-            @error('weekdays')<p class="mt-2 text-sm text-red-600">{{ $message }}</p>@enderror
-        </div>
-
-        <button class="btn-primary">Enregistrer</button>
+        <button class="btn-primary">Enregistrer les horaires</button>
     </form>
 
     {{-- Exceptions --}}
     <div class="card space-y-4">
         <div>
             <h2 class="font-semibold">Fermetures et ouvertures exceptionnelles</h2>
-            <p class="text-sm text-gray-500">Jours fériés, congés, inventaire… ou une ouverture spéciale (horaires différents, ouverture un jour de repos).</p>
+            <p class="text-sm text-gray-500">Jours fériés, congés, inventaire… ou une ouverture spéciale (horaires différents, ouverture un jour habituellement fermé).</p>
         </div>
 
         <form wire:submit="addException" class="grid gap-3 rounded-xl bg-gray-50 p-3 sm:grid-cols-2">

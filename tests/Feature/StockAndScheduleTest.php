@@ -116,15 +116,20 @@ class StockAndScheduleTest extends TestCase
 
     // ---------------- Horaires ----------------
 
-    /** @param list<array{0:string,1:string}> $slots  @param list<int> $restDays */
-    private function setHours(array $slots, array $restDays = []): void
+    /** @param list<array{0:int, 1:string, 2:string}> $slots  [jour, ouverture, fermeture] ; 1 = lundi */
+    private function setHours(array $slots): void
     {
         OpeningSlot::where('establishment_id', $this->resto->id)->delete();
         ScheduleException::where('establishment_id', $this->resto->id)->delete();
-        foreach ($slots as [$from, $to]) {
-            OpeningSlot::create(['establishment_id' => $this->resto->id, 'opens_at' => $from, 'closes_at' => $to]);
+        foreach ($slots as [$day, $from, $to]) {
+            OpeningSlot::create(['establishment_id' => $this->resto->id, 'day' => $day, 'opens_at' => $from, 'closes_at' => $to]);
         }
-        $this->resto->update(['closed_weekdays' => $restDays ?: null]);
+    }
+
+    /** Mêmes créneaux sur les jours donnés. */
+    private function everyDay(array $ranges, array $days = [1, 2, 3, 4, 5, 6, 7]): array
+    {
+        return collect($days)->flatMap(fn ($d) => array_map(fn ($r) => [$d, ...$r], $ranges))->all();
     }
 
     private function except(string $date, string $type, ?string $from = null, ?string $to = null, ?string $label = null): void
@@ -140,38 +145,47 @@ class StockAndScheduleTest extends TestCase
         $this->assertTrue($this->resto->acceptsOrders());
     }
 
-    public function test_same_split_shifts_apply_every_day(): void
+    public function test_each_weekday_has_its_own_hours(): void
     {
-        $this->setHours([['11:00', '15:00'], ['18:00', '23:00']]);
+        // jeudi (4) : 08:00 – 12:00 ; mercredi (3) : midi et soir ; dimanche (7) : fermé
+        $this->setHours([[4, '08:00', '12:00'], [3, '11:00', '15:00'], [3, '18:00', '23:00'], [5, '18:00', '02:00']]);
         $schedule = $this->resto->schedule();
 
-        foreach (['2026-12-02', '2026-12-05', '2026-12-06'] as $day) { // mercredi, samedi, dimanche
-            $this->assertTrue($schedule->isOpenAt(Carbon::parse("$day 12:00")));
-            $this->assertFalse($schedule->isOpenAt(Carbon::parse("$day 16:00")));
-            $this->assertTrue($schedule->isOpenAt(Carbon::parse("$day 22:59")));
-            $this->assertFalse($schedule->isOpenAt(Carbon::parse("$day 23:00")));
+        // Tous les jeudis
+        foreach (['2026-12-03', '2026-12-10', '2026-12-17'] as $thursday) {
+            $this->assertTrue($schedule->isOpenAt(Carbon::parse("$thursday 08:00")));
+            $this->assertFalse($schedule->isOpenAt(Carbon::parse("$thursday 12:00")));
         }
+        $this->assertTrue($schedule->isOpenAt(Carbon::parse('2026-12-02 12:00')));   // mercredi midi
+        $this->assertFalse($schedule->isOpenAt(Carbon::parse('2026-12-02 16:00')));
+        $this->assertTrue($schedule->isOpenAt(Carbon::parse('2026-12-02 22:59')));
+        $this->assertFalse($schedule->isOpenAt(Carbon::parse('2026-12-06 12:00')));  // dimanche fermé
         $this->assertSame('aujourd’hui à 18:00', $schedule->nextOpeningLabel(Carbon::parse('2026-12-02 16:00')));
-        $this->assertSame('11:00 – 15:00, 18:00 – 23:00', $schedule->regularLabel());
+        $this->assertSame('demain à 08:00', $schedule->nextOpeningLabel(Carbon::parse('2026-12-02 23:30')));
+
+        $week = $schedule->weekSummary();
+        $this->assertSame('08:00 – 12:00', $week[4]);
+        $this->assertSame('11:00 – 15:00, 18:00 – 23:00', $week[3]);
+        $this->assertNull($week[7]);
     }
 
     public function test_late_closing_runs_past_midnight(): void
     {
-        $this->setHours([['18:00', '02:00']]);
+        $this->setHours([[5, '18:00', '02:00']]); // vendredi soir seulement
         $schedule = $this->resto->schedule();
 
-        $this->assertTrue($schedule->isOpenAt(Carbon::parse('2026-12-04 23:30')));
-        $this->assertTrue($schedule->isOpenAt(Carbon::parse('2026-12-05 01:30')));
+        $this->assertTrue($schedule->isOpenAt(Carbon::parse('2026-12-04 23:30')));  // vendredi
+        $this->assertTrue($schedule->isOpenAt(Carbon::parse('2026-12-05 01:30')));  // nuit vers samedi
         $this->assertFalse($schedule->isOpenAt(Carbon::parse('2026-12-05 02:00')));
-        $this->assertSame('aujourd’hui à 18:00', $schedule->nextOpeningLabel(Carbon::parse('2026-12-05 03:00')));
+        $this->assertFalse($schedule->isOpenAt(Carbon::parse('2026-12-05 20:00'))); // samedi soir : fermé
+        $this->assertSame('vendredi à 18:00', $schedule->nextOpeningLabel(Carbon::parse('2026-12-05 03:00')));
     }
 
-    public function test_weekly_rest_day(): void
+    public function test_closed_day_refuses_orders(): void
     {
-        $this->setHours([['11:00', '22:00']], [3]); // fermé le mercredi
+        $this->setHours($this->everyDay([['11:00', '22:00']], [1, 2, 4, 5, 6, 7])); // fermé le mercredi
         $this->assertFalse($this->resto->acceptsOrders()); // mercredi 2 déc. 12:00
         $this->assertSame('Fermé pour le moment. Réouverture demain à 11:00.', $this->resto->closedMessage());
-        $this->assertSame('Fermé le mercredi', $this->resto->schedule()->closedDaysLabel());
 
         $this->expectException(OrderException::class);
         $this->orderPoulet(1);
@@ -179,7 +193,7 @@ class StockAndScheduleTest extends TestCase
 
     public function test_exceptional_closure_with_reason(): void
     {
-        $this->setHours([['06:00', '03:00']]);
+        $this->setHours($this->everyDay([['06:00', '03:00']]));
         $this->except('2026-12-02', 'closed', label: 'Inventaire');
 
         $this->assertFalse($this->resto->acceptsOrders());
@@ -190,7 +204,7 @@ class StockAndScheduleTest extends TestCase
 
     public function test_exceptional_opening_on_rest_day_with_special_hours(): void
     {
-        $this->setHours([['11:00', '22:00']], [3]);
+        $this->setHours($this->everyDay([['11:00', '22:00']], [1, 2, 4, 5, 6, 7]));
         $this->except('2026-12-02', 'open', '10:00', '14:00', 'Fête de quartier');
         $schedule = $this->resto->schedule();
 
@@ -219,8 +233,9 @@ class StockAndScheduleTest extends TestCase
         app(\App\Support\Tenant::class)->set($manager->establishment_id);
 
         Livewire::test(\App\Livewire\Manager\OpeningHours::class)
-            ->set('ranges', [['from' => '11:00', 'to' => '15:00'], ['from' => '18:00', 'to' => '23:00']])
-            ->call('toggleWeekday', 7)
+            ->set('days.4.ranges', [['from' => '08:00', 'to' => '12:00']])
+            ->call('addSlot', 3)->set('days.3.ranges.1', ['from' => '18:00', 'to' => '23:00'])
+            ->set('days.7.open', false)
             ->call('save')->assertHasNoErrors()
             ->call('closeHoliday', '2026-12-25', 'Noël')
             ->set('exDate', '2026-12-31')->set('exType', 'open')->set('exFrom', '18:00')->set('exTo', '04:00')->set('exLabel', 'Réveillon')
@@ -228,8 +243,11 @@ class StockAndScheduleTest extends TestCase
             ->set('exDate', '2026-12-31')->call('addException')->assertHasErrors('exDate')
             ->set('exDate', '2026-11-01')->call('addException')->assertHasErrors('exDate');
 
-        $this->assertSame(2, OpeningSlot::where('establishment_id', $this->resto->id)->count());
-        $this->assertSame([7], $this->resto->fresh()->closed_weekdays);
+        $week = $this->resto->schedule()->weekSummary();
+        $this->assertSame('08:00 – 12:00', $week[4]);
+        $this->assertSame('06:00 – 03:00, 18:00 – 23:00', $week[3]);
+        $this->assertNull($week[7]);
+        $this->assertSame(7, OpeningSlot::where('establishment_id', $this->resto->id)->count());
         $this->assertSame(['2026-12-25' => 'closed', '2026-12-31' => 'open'],
             ScheduleException::orderBy('date')->get()->mapWithKeys(fn ($e) => [$e->date->toDateString() => $e->type])->all());
     }

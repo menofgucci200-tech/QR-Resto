@@ -35,6 +35,11 @@ php artisan schedule:work
 
 Les liens client (`/t/{code}`) sont dans **Gérant → Tables et QR** (« Ouvrir le menu »).
 
+Chaque établissement a sa page de connexion à ses couleurs : `/connexion/{slug}` (ex. `/connexion/chez-tantie`).
+Elle n'accepte que l'équipe de cet établissement ; un téléphone qui s'y est connecté y revient
+automatiquement depuis `/connexion` (ajouter `?tous=1` pour la page générique). Logo, couleur,
+slogan et photo de couverture se règlent dans **Gérant → Réglages → Identité visuelle**.
+
 ## Organisation du code
 
 - `app/Services/OrderService.php` : toutes les règles de gestion (création, prise en charge,
