@@ -40,7 +40,9 @@ return [
 
         'public' => [
             'driver' => 'local',
-            'root' => storage_path('app/public'),
+            // Hébergement mutualisé sans lien symbolique (storage:link impossible) : PUBLIC_UPLOADS_IN_PUBLIC=true
+            // range les fichiers envoyés (logos, photos) directement dans public/storage.
+            'root' => env('PUBLIC_DISK_ROOT') ?: (env('PUBLIC_UPLOADS_IN_PUBLIC', false) ? public_path('storage') : storage_path('app/public')),
             'url' => rtrim(env('APP_URL', 'http://localhost'), '/').'/storage',
             'visibility' => 'public',
             'throw' => false,

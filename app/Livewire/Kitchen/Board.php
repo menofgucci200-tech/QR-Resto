@@ -86,6 +86,8 @@ class Board extends Component
 
     public function render()
     {
+        app(OrderService::class)->expireOverdueThrottled();
+
         return view('livewire.kitchen.board');
     }
 }

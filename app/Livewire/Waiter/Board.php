@@ -158,6 +158,8 @@ class Board extends Component
 
     public function render()
     {
+        app(OrderService::class)->expireOverdueThrottled();
+
         return view('livewire.waiter.board', [
             'reminderMinutes' => OrderService::REMINDER_MINUTES,
         ]);

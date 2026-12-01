@@ -55,7 +55,7 @@ return [
             'unix_socket' => env('DB_SOCKET', ''),
             'charset' => env('DB_CHARSET', 'utf8mb4'),
             'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
-            'prefix' => '',
+            'prefix' => env('DB_PREFIX', ''), // ex. « qrr_ » pour partager une base avec une autre appli
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
@@ -75,7 +75,7 @@ return [
             'unix_socket' => env('DB_SOCKET', ''),
             'charset' => env('DB_CHARSET', 'utf8mb4'),
             'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
-            'prefix' => '',
+            'prefix' => env('DB_PREFIX', ''), // ex. « qrr_ » pour partager une base avec une autre appli
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,

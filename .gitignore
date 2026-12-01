@@ -26,3 +26,9 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 /.claude/settings.local.json
+
+# Paquet de mise en ligne (contient la clé et les mots de passe générés)
+/deploy/sortie/
+
+# Visuels des restos de démo (marques tierces) : gardés en local, jamais publiés
+/database/seeders/demo/*/

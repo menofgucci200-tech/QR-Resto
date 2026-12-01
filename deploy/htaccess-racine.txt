@@ -1,0 +1,12 @@
+# À utiliser SEULEMENT si le domaine/sous-domaine ne peut pas pointer directement sur le dossier « public ».
+# Renommez ce fichier en « .htaccess » et placez-le à la racine du dossier qr-resto (à côté de artisan).
+# Toutes les requêtes sont envoyées vers public/ : .env, vendor, storage… restent inaccessibles.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+
+# Ceinture et bretelles : interdit l'accès direct aux fichiers sensibles.
+<FilesMatch "^(\.env.*|composer\.(json|lock)|artisan|package(-lock)?\.json|.*\.sql)$">
+    Require all denied
+</FilesMatch>

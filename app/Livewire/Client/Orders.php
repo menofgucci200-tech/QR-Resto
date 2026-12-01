@@ -62,6 +62,8 @@ class Orders extends Component
 
     public function render()
     {
+        app(OrderService::class)->expireOverdueThrottled();
+
         return view('livewire.client.orders')->title('Mes commandes · '.$this->seat->establishment->name)
             ->layoutData(['brand' => $this->seat->establishment]);
     }

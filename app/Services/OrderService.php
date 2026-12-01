@@ -16,6 +16,7 @@ use App\Models\Product;
 use App\Models\Seat;
 use App\Models\ServiceAssignment;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -313,6 +314,17 @@ class OrderService
         $order->recalculateTotal();
         $order->save();
         ActivityLog::record('order.item_removed', $order, ['item' => $item->name, 'quantity' => $item->quantity]);
+    }
+
+    /**
+     * Filet de sécurité sans tâche CRON (hébergement mutualisé) : les écrans qui se rafraîchissent
+     * déclenchent l'expiration, au plus une fois par minute pour tout le site.
+     */
+    public function expireOverdueThrottled(): void
+    {
+        if (Cache::add('orders:expire-overdue', true, 60)) {
+            $this->expireOverdue();
+        }
     }
 
     /** Passe à « expirée » les commandes non payées trop anciennes. Retourne le nombre traité. */

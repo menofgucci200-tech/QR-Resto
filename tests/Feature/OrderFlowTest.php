@@ -163,6 +163,25 @@ class OrderFlowTest extends TestCase
         $this->assertSame(OrderStatus::PendingPayment, $recent->fresh()->status);
     }
 
+    public function test_orders_expire_without_cron_when_screens_refresh(): void
+    {
+        $old = $this->place();
+        $old->forceFill(['created_at' => now()->subMinutes(16)])->save();
+
+        // Le serveur ouvre son écran : l'expiration se déclenche d'elle-même (une fois par minute).
+        $this->withoutVite()->actingAs($this->user('0700000002'))->get('/serveur')->assertOk();
+        $this->assertSame(OrderStatus::Expired, $old->fresh()->status);
+
+        $again = $this->place();
+        $again->forceFill(['created_at' => now()->subMinutes(16)])->save();
+        $this->get('/serveur')->assertOk();
+        $this->assertSame(OrderStatus::PendingPayment, $again->fresh()->status); // pas avant une minute
+
+        $this->travel(61)->seconds();
+        $this->get('/serveur')->assertOk();
+        $this->assertSame(OrderStatus::Expired, $again->fresh()->status);
+    }
+
     public function test_table_mode_assigns_the_table_waiter(): void
     {
         $this->resto->update(['assignment_mode' => AssignmentMode::Table]);

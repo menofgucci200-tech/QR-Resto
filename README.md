@@ -55,3 +55,4 @@ slogan et photo de couverture se règlent dans **Gérant → Réglages → Ident
 - `APP_ENV=production`, `APP_DEBUG=false`, puis `php artisan optimize`.
 - Tâche cron chaque minute : `php artisan schedule:run`.
 - Le temps réel fonctionne par rafraîchissement toutes les 5 s, compatible hébergement mutualisé.
+- Hébergement mutualisé LWS avec base partagée (tables préfixées `qrr_`) : voir [deploy/DEPLOIEMENT-LWS.md](deploy/DEPLOIEMENT-LWS.md).
