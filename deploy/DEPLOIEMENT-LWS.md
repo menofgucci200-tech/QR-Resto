@@ -50,6 +50,23 @@ Les extensions nécessaires sont `pdo_mysql`, `mbstring`, `gd`, `dom`, `fileinfo
 
 ## 4. Envoyer les fichiers
 
+**Méthode automatique (comme le deploy.sh de Presslink)** : `./deploy/deployer-lws.sh` fait toute la mise en ligne par SFTP. Il dépose l'installateur sous un nom aléatoire (le pare-feu de LWS bloque « installer.php »), crée le `.env` avec les identifiants de base de Presslink, envoie et extrait le zip, importe les tables si elles n'existent pas encore, nettoie, puis vérifie le site. Les accès SFTP se trouvent dans `deploy/deploy.config`, ignoré par Git (modèle : `deploy.config.example`).
+
+Spécificités LWS déjà gérées par l'installateur :
+- le `.htaccess` racine envoie tout vers `/public/` avec une cible absolue ;
+- dans `public/.htaccess`, `index.php` est remplacé par `/public/index.php`, sinon la réécriture tourne en boucle (erreur 500) ;
+- la première visite peut afficher la page « LWS Protection DDoS » pendant quelques secondes : c'est normal.
+
+**Méthode recommandée à la main : l'installateur.** Le gestionnaire de fichiers de LWS peut s'arrêter en cours d'extraction : le zip contient environ 9 000 fichiers, et il manque alors `vendor/`, ce qui donne une erreur 500.
+
+1. Envoyez `qr-resto.zip` et `installer.php` dans le dossier du sous-domaine (chez LWS, par exemple `/htdocs/qr.presslink.org/`).
+2. Créez-y le fichier `.env` (voir les points 3 et 4 ci-dessous).
+3. Ouvrez l'adresse « Installation » indiquée à la fin de `IDENTIFIANTS-DEMO.txt`. Elle contient une clé secrète : sans elle, la page ne fait rien.
+4. Cliquez sur **Extraire le zip**, puis **Installer le .htaccess**. La page vérifie PHP, les extensions, le `.env`, la base et l'import des tables, et indique quoi corriger.
+5. Quand tout est vert, cliquez sur **Terminer** : l'installateur et le zip sont supprimés.
+
+**Méthode manuelle :**
+
 1. **Fichiers** → **Gestionnaire de fichiers** : envoyez `qr-resto.zip` à la racine de l'hébergement, puis **Extraire**. Vous obtenez un dossier `qr-resto/`.
 2. Dans `qr-resto/`, créez un fichier nommé `.env` et collez-y le contenu de `env-lws.txt`.
 3. Dans ce `.env`, remplacez les 4 valeurs `A_COMPLETER` par **les identifiants de la base de Presslink**. Vous les trouvez dans LWS Panel → **Bases de données MySQL**, ou dans le `.env` de Presslink. En général `DB_HOST=localhost`.

@@ -28,7 +28,7 @@ rm -rf "$OUT" && mkdir -p "$BUILD"
 # 1. Fichiers du projet (ceux suivis par Git ou non ignorés), sans tests ni outils
 echo "→ Copie des fichiers…"
 git ls-files -co --exclude-standard \
-  | grep -vE '^(tests/|deploy/|\.github/|phpunit\.xml|\.editorconfig|\.gitattributes|vite\.config\.js|package(-lock)?\.json|resources/(css|js)/)' \
+  | grep -vE '^(tests/|deploy/|\.github/|\.claude/|AGENTS\.md|CLAUDE\.md|\.npmrc|phpunit\.xml|\.editorconfig|\.gitattributes|vite\.config\.js|package(-lock)?\.json|resources/(css|js)/)' \
   | rsync -a --files-from=- ./ "$BUILD/"
 
 # 2. CSS/JS compilés
@@ -130,6 +130,11 @@ Cuisine       0700000004   $DEMO_PASSWORD
 Changez ces mots de passe après la présentation (Gérant → Personnel).
 TXT
 { echo; echo "=== Espaces des restaurants prospectés (un mot de passe par restaurant) ==="; tail -n +2 "$OUT/.restos.txt"; } >> "$OUT/IDENTIFIANTS-DEMO.txt" && rm -f "$OUT/.restos.txt"
+
+# Installateur : extrait le zip côté serveur et vérifie la configuration (protégé par une clé)
+CLE="$(php -r 'echo bin2hex(random_bytes(16));')"
+sed "s/__CLE__/$CLE/" deploy/installer.php > "$OUT/installer.php"
+{ echo; echo "=== Installation ==="; echo "Envoyez qr-resto.zip et installer.php dans le dossier du site, puis ouvrez :"; echo "$URL/installer.php?cle=$CLE"; } >> "$OUT/IDENTIFIANTS-DEMO.txt"
 
 # 8. Archive
 (cd "$OUT" && zip -qr qr-resto.zip qr-resto && rm -rf qr-resto)

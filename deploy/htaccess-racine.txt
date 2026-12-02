@@ -1,9 +1,11 @@
 # À utiliser SEULEMENT si le domaine/sous-domaine ne peut pas pointer directement sur le dossier « public ».
 # Renommez ce fichier en « .htaccess » et placez-le à la racine du dossier qr-resto (à côté de artisan).
 # Toutes les requêtes sont envoyées vers public/ : .env, vendor, storage… restent inaccessibles.
+# Chez LWS, remplacez aussi dans public/.htaccess « RewriteRule ^ index.php [L] » par « RewriteRule ^ /public/index.php [L] ».
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^(.*)$ public/$1 [L]
+    RewriteCond %{REQUEST_URI} !^/(installer|_qr-[a-f0-9]+)\.php$
+    RewriteRule ^((?!public/).*)$ /public/$1 [L,QSA]
 </IfModule>
 
 # Ceinture et bretelles : interdit l'accès direct aux fichiers sensibles.

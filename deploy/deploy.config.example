@@ -1,0 +1,13 @@
+# Copiez ce fichier en deploy/deploy.config (ignoré par Git) et remplissez-le.
+# Même compte SFTP LWS que Presslink (voir PressLink/deploy.config).
+SSH_HOST=ftp.presslink.org
+SSH_USER=changeme
+SSH_PASS=changeme
+
+# Dossier du sous-domaine sur le serveur, et son adresse.
+REMOTE_DIR=/htdocs/qr.presslink.org
+SITE_URL=https://qr.presslink.org
+
+# .env de Presslink sur le serveur : QR Resto y reprend les identifiants de la base partagée
+# (seulement à la première installation, quand QR Resto n'a pas encore de .env).
+PRESSLINK_ENV=/home/PressLink/presslink-api/.env
