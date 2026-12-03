@@ -304,3 +304,252 @@ document.addEventListener('alpine:init', () => {
         },
     }));
 });
+
+// =============================================================================
+// Tableau de bord du gérant : compteurs animés, sélecteur de période, courbe des ventes.
+// Le serveur rafraîchit la page toutes les 10 s : chaque composant lit ses valeurs dans un attribut data-*
+// (mis à jour par Livewire) et s'anime de l'ancienne valeur vers la nouvelle, sans tout redessiner.
+// =============================================================================
+const compact = (v) => {
+    if (v >= 1e6) return `${(v / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M`;
+    if (v >= 1e3) return `${(v / 1e3).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} k`;
+    return String(Math.round(v));
+};
+const niceMax = (v) => {
+    if (v <= 0) return 1000;
+    const p = 10 ** Math.floor(Math.log10(v));
+    return [1, 2, 2.5, 5, 10].map((m) => m * p).find((n) => n >= v);
+};
+const watchAttr = (el, attr, fn) => {
+    const obs = new MutationObserver(fn);
+    obs.observe(el, { attributes: true, attributeFilter: [attr] });
+    return obs;
+};
+
+document.addEventListener('alpine:init', () => {
+    // Chiffre qui défile jusqu'à sa valeur (et d'une valeur à l'autre quand elle change).
+    window.Alpine.data('countUp', () => ({
+        init() {
+            const format = (v) => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+            let current = 0;
+            const animate = (to) => {
+                const from = current;
+                current = to;
+                cancelAnimationFrame(this._raf);
+                if (reducedMotion() || from === to) {
+                    this.$refs.out.textContent = format(to);
+                    return;
+                }
+                const start = performance.now();
+                const step = (now) => {
+                    const p = Math.min(1, (now - start) / 900);
+                    this.$refs.out.textContent = format(from + (to - from) * (1 - (1 - p) ** 3));
+                    if (p < 1) this._raf = requestAnimationFrame(step);
+                };
+                this._raf = requestAnimationFrame(step);
+            };
+            animate(Number(this.$el.dataset.value));
+            this._obs = watchAttr(this.$el, 'data-value', () => animate(Number(this.$el.dataset.value)));
+        },
+        destroy() {
+            this._obs?.disconnect();
+            cancelAnimationFrame(this._raf);
+        },
+    }));
+
+    // Pastille blanche qui glisse sous le bouton de période choisi.
+    window.Alpine.data('segmented', () => ({
+        pill: 'opacity: 0',
+        init() {
+            this.$nextTick(() => this.sync());
+            this._obs = new MutationObserver(() => this.sync());
+            this._obs.observe(this.$el, { subtree: true, attributes: true, attributeFilter: ['aria-pressed'] });
+            this._resize = () => this.sync();
+            window.addEventListener('resize', this._resize);
+        },
+        destroy() {
+            this._obs?.disconnect();
+            window.removeEventListener('resize', this._resize);
+        },
+        sync() {
+            const button = this.$el.querySelector('[aria-pressed="true"]');
+            if (button) this.moveTo(button);
+            else this.pill = 'opacity: 0';
+        },
+        moveTo(button) {
+            this.pill = `left: ${button.offsetLeft}px; width: ${button.offsetWidth}px; opacity: 1`;
+        },
+    }));
+
+    // Courbe des ventes (par heure, avec le jour de comparaison en gris) ou colonnes (par jour).
+    window.Alpine.data('salesChart', () => ({
+        tip: null,
+        init() {
+            this.data = JSON.parse(this.$el.dataset.series);
+            this._intro = !reducedMotion();
+            this.draw();
+            this._ro = new ResizeObserver(() => this.draw());
+            this._ro.observe(this.$refs.canvas);
+            this._obs = watchAttr(this.$el, 'data-series', () => {
+                this.data = JSON.parse(this.$el.dataset.series);
+                this.draw();
+            });
+        },
+        destroy() {
+            this._ro?.disconnect();
+            this._obs?.disconnect();
+        },
+        geometry() {
+            const el = this.$refs.canvas;
+            const w = el.clientWidth;
+            const h = el.clientHeight;
+            const pad = { l: 40, r: 10, t: 12, b: 26 };
+            const d = this.data;
+            const n = d.labels.length;
+            const max = niceMax(Math.max(...d.current, ...(d.previous || []), 0));
+            const iw = Math.max(1, w - pad.l - pad.r);
+            const ih = Math.max(1, h - pad.t - pad.b);
+            const bars = d.mode === 'days';
+            const band = iw / Math.max(1, n);
+            const x = (i) => pad.l + (bars ? band * i + band / 2 : n > 1 ? (iw * i) / (n - 1) : iw / 2);
+            const y = (v) => pad.t + ih - (v / max) * ih;
+            return { w, h, pad, n, max, iw, ih, bars, band, x, y };
+        },
+        draw() {
+            const el = this.$refs.canvas;
+            if (!el || !el.clientWidth) return;
+            const g = this.geometry();
+            const d = this.data;
+            const intro = this._intro;
+            const brand = 'var(--color-brand-600)';
+            let svg = `<svg width="${g.w}" height="${g.h}" class="block overflow-visible" role="img" aria-label="Ventes ${d.currentLabel}">`;
+
+            // Grille et graduations (4 niveaux)
+            for (let k = 0; k <= 4; k++) {
+                const v = (g.max * k) / 4;
+                const yy = Math.round(g.y(v)) + 0.5;
+                svg += `<line x1="${g.pad.l}" x2="${g.w - g.pad.r}" y1="${yy}" y2="${yy}" stroke="${k ? '#f1f1f0' : '#e5e5e3'}" stroke-width="1"/>`;
+                svg += `<text x="${g.pad.l - 8}" y="${yy + 4}" text-anchor="end" font-size="11" fill="#9ca3af">${compact(v)}</text>`;
+            }
+            // Étiquettes de l'axe horizontal (une sur plusieurs si la place manque)
+            const every = Math.max(1, Math.ceil(g.n / Math.max(1, Math.floor(g.iw / 46))));
+            d.labels.forEach((label, i) => {
+                if (i % every === 0 || i === g.n - 1) {
+                    svg += `<text x="${g.x(i)}" y="${g.h - 6}" text-anchor="middle" font-size="11" fill="#9ca3af">${label}</text>`;
+                }
+            });
+
+            if (g.bars) {
+                const bw = Math.max(3, Math.min(24, g.band * 0.62));
+                d.current.forEach((v, i) => {
+                    if (v <= 0) return;
+                    const x0 = g.x(i) - bw / 2;
+                    const y0 = g.y(v);
+                    const r = Math.min(4, bw / 2, g.y(0) - y0);
+                    const path = `M${x0},${g.y(0)} V${y0 + r} Q${x0},${y0} ${x0 + r},${y0} H${x0 + bw - r} Q${x0 + bw},${y0} ${x0 + bw},${y0 + r} V${g.y(0)} Z`;
+                    svg += `<path d="${path}" data-bar="${i}" class="chart-bar ${intro ? 'chart-grow' : ''}" style="fill: ${brand}; --i: ${i}"/>`;
+                });
+            } else {
+                const line = (values) => values.map((v, i) => `${i ? 'L' : 'M'}${g.x(i).toFixed(1)},${g.y(v).toFixed(1)}`).join(' ');
+                if (d.previous?.length) {
+                    svg += `<path d="${line(d.previous)}" fill="none" stroke="#d1d5db" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+                }
+                if (d.current.length) {
+                    const last = d.current.length - 1;
+                    const area = `${line(d.current)} L${g.x(last).toFixed(1)},${g.y(0)} L${g.x(0).toFixed(1)},${g.y(0)} Z`;
+                    svg += `<path d="${area}" class="${intro ? 'chart-fade' : ''}" style="fill: ${brand}; opacity: .1"/>`;
+                    svg += `<path d="${line(d.current)}" pathLength="1" class="${intro ? 'chart-draw' : ''}" fill="none" style="stroke: ${brand}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+                    // Point « maintenant » au bout de la courbe
+                    svg += `<circle cx="${g.x(last)}" cy="${g.y(d.current[last])}" r="5" fill="white" class="${intro ? 'chart-fade' : ''}"/>`;
+                    svg += `<circle cx="${g.x(last)}" cy="${g.y(d.current[last])}" r="4" class="${d.nowIndex !== null ? 'chart-now' : ''} ${intro ? 'chart-fade' : ''}" style="fill: ${brand}"/>`;
+                }
+            }
+            // Repère de survol
+            svg += `<line data-cross x1="0" x2="0" y1="${g.pad.t}" y2="${g.y(0)}" stroke="#9ca3af" stroke-width="1" opacity="0"/>`;
+            svg += `<circle data-dot r="5" fill="white" stroke-width="3" style="stroke: ${brand}" opacity="0"/>`;
+            svg += `<rect x="${g.pad.l}" y="0" width="${g.iw}" height="${g.h}" fill="transparent" style="touch-action: pan-y"/>`;
+            svg += '</svg>';
+            el.innerHTML = svg;
+            this._intro = false;
+
+            const hit = el.querySelector('rect:last-of-type');
+            const move = (e) => this.hover(e, g);
+            hit.addEventListener('pointermove', move);
+            hit.addEventListener('pointerdown', move);
+            hit.addEventListener('pointerleave', () => this.leave());
+        },
+        hover(e, g) {
+            const d = this.data;
+            const rect = this.$refs.canvas.getBoundingClientRect();
+            const px = e.clientX - rect.left - g.pad.l;
+            let i = g.bars ? Math.floor(px / g.band) : Math.round((px / g.iw) * (g.n - 1));
+            i = Math.max(0, Math.min(g.n - 1, i));
+            const value = d.current[i];
+            const svg = this.$refs.canvas.querySelector('svg');
+            const cross = svg.querySelector('[data-cross]');
+            const dot = svg.querySelector('[data-dot]');
+            cross.setAttribute('x1', g.x(i));
+            cross.setAttribute('x2', g.x(i));
+            cross.setAttribute('opacity', 1);
+            svg.querySelectorAll('[data-bar]').forEach((b) => b.classList.toggle('chart-dim', Number(b.dataset.bar) !== i));
+            if (!g.bars && value !== undefined) {
+                dot.setAttribute('cx', g.x(i));
+                dot.setAttribute('cy', g.y(value));
+                dot.setAttribute('opacity', 1);
+            } else {
+                dot.setAttribute('opacity', 0);
+            }
+            const count = d.counts[i];
+            this.tip = {
+                x: g.x(i),
+                flip: g.x(i) > g.w - 170,
+                label: d.mode === 'hours' ? `${d.labels[i]} – ${parseInt(d.labels[i], 10) + 1}h` : d.labels[i],
+                value: value === undefined ? 'À venir' : fcfa(value),
+                count: count === undefined ? '' : `${count} commande${count > 1 ? 's' : ''}`,
+                previous: d.previous ? `${d.previousLabel} : ${fcfa(d.previous[i] || 0)}` : null,
+            };
+        },
+        leave() {
+            this.tip = null;
+            const svg = this.$refs.canvas.querySelector('svg');
+            svg?.querySelector('[data-cross]')?.setAttribute('opacity', 0);
+            svg?.querySelector('[data-dot]')?.setAttribute('opacity', 0);
+            svg?.querySelectorAll('[data-bar]').forEach((b) => b.classList.remove('chart-dim'));
+        },
+    }));
+});
+
+// Commandes en direct : minuteur qui avance tout seul entre deux rafraîchissements,
+// et nombre de commandes en cours dans le titre de l'onglet (visible même depuis un autre onglet).
+document.addEventListener('alpine:init', () => {
+    window.Alpine.data('elapsed', () => ({
+        init() {
+            const since = Number(this.$el.dataset.since) * 1000;
+            const tick = () => {
+                const min = Math.floor((Date.now() - since) / 60000);
+                this.$el.textContent = min < 1 ? '< 1 min' : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
+            };
+            tick();
+            this._timer = setInterval(tick, 15000);
+        },
+        destroy() {
+            clearInterval(this._timer);
+        },
+    }));
+
+    window.Alpine.data('liveTitle', () => ({
+        init() {
+            this._base = document.title.replace(/^\(\d+\)\s*/, '');
+            const sync = () => {
+                const n = Number(this.$el.dataset.count);
+                document.title = (n > 0 ? `(${n}) ` : '') + this._base;
+            };
+            sync();
+            this._obs = watchAttr(this.$el, 'data-count', sync);
+        },
+        destroy() {
+            this._obs?.disconnect();
+            document.title = this._base;
+        },
+    }));
+});

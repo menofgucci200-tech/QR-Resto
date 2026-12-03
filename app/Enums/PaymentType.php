@@ -39,6 +39,19 @@ enum PaymentType: string
         };
     }
 
+    /** Couleur fixe dans les graphiques (palette validée daltoniens, dans l'ordre des cas : un moyen garde toujours sa couleur). */
+    public function chartColor(): string
+    {
+        return match ($this) {
+            self::Cash => '#2a78d6',
+            self::OrangeMoney => '#eb6834',
+            self::MtnMomo => '#1baf7a',
+            self::MoovMoney => '#eda100',
+            self::Wave => '#e87ba4',
+            self::Card => '#008300',
+        };
+    }
+
     public function logoUrl(): string
     {
         return asset($this->logoPath());

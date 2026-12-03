@@ -142,3 +142,57 @@
 @utility card {
     @apply rounded-2xl border border-gray-200 bg-white p-4 shadow-sm;
 }
+
+/* ---------- Espace gérant ---------- */
+.nav-in { animation: fade-in 0.4s ease-out backwards; animation-delay: calc(var(--i, 0) * 30ms); }
+.nav-active-bar { animation: grow-y 0.35s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+.nav-active-dot { animation: grow-x-center 0.35s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+@keyframes grow-y { from { transform: scaleY(0); } }
+@keyframes grow-x-center { from { transform: scaleX(0); } }
+.animate-ring { animation: ring 1.2s ease-in-out 1; transform-origin: 50% 10%; }
+@keyframes ring {
+    15%, 45% { transform: rotate(14deg); }
+    30%, 60% { transform: rotate(-12deg); }
+    75% { transform: rotate(4deg); }
+}
+.loading-bar { animation: loading 1s ease-in-out infinite; }
+@keyframes loading {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(300%); }
+}
+.segment-pill { transition: left 0.4s cubic-bezier(0.3, 1.25, 0.5, 1), width 0.4s cubic-bezier(0.3, 1.25, 0.5, 1), opacity 0.2s; }
+/* Barres qui se remplissent depuis la gauche (au premier affichage ; ensuite leur largeur glisse en douceur). */
+.grow-x { transform-origin: left; animation: grow-x 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 70ms + 250ms); }
+@keyframes grow-x { from { transform: scaleX(0); } }
+/* Graphique des ventes */
+.chart-draw { stroke-dasharray: 1; animation: chart-draw 1.2s cubic-bezier(0.4, 0, 0.2, 1) 0.2s backwards; }
+@keyframes chart-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.chart-fade { animation: fade-in 0.6s ease-out 0.9s backwards; }
+.chart-grow { transform-box: fill-box; transform-origin: bottom; animation: chart-grow 0.6s cubic-bezier(0.3, 1.2, 0.5, 1) backwards; animation-delay: calc(var(--i, 0) * 25ms + 150ms); }
+@keyframes chart-grow { from { transform: scaleY(0); } }
+.chart-bar { transition: opacity 0.15s; }
+.chart-dim { opacity: 0.35; }
+.chart-now { animation: chart-now 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes chart-now { 50% { transform: scale(1.35); } }
+.chart-tip { transition: left 0.12s ease-out; }
+/* Commandes en direct : une nouvelle commande « tombe » dans la grille ; une commande en retard pulse en rouge. */
+.live-card { animation: live-in 0.55s cubic-bezier(0.3, 1.4, 0.5, 1) backwards; }
+@keyframes live-in { from { opacity: 0; transform: translateY(-14px) scale(0.94); } }
+.late-ring { animation: live-in 0.55s cubic-bezier(0.3, 1.4, 0.5, 1) backwards, late 1.8s ease-in-out infinite; }
+@keyframes late {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+    50% { box-shadow: 0 0 0 5px rgba(239, 68, 68, 0.5); }
+}
+
+/* Commandes en direct : nouvelle commande mise en avant, compteur qui rebondit quand il change */
+.new-ring { animation: live-in 0.55s cubic-bezier(0.3, 1.4, 0.5, 1) backwards, new-glow 2.4s ease-in-out infinite; }
+.new-ring.late-ring { animation: live-in 0.55s cubic-bezier(0.3, 1.4, 0.5, 1) backwards, late 1.8s ease-in-out infinite; }
+@keyframes new-glow {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+    50% { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.35); }
+}
+.count-pop { display: inline-block; animation: count-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes count-pop { from { transform: scale(1.5); } }
+@media (prefers-reduced-motion: reduce) {
+    .new-ring, .count-pop { animation: none; }
+}
