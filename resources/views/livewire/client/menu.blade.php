@@ -5,7 +5,7 @@
     $closedMessage = $open ? null : $establishment->closedMessage();
     $schedule = $establishment->schedule();
 @endphp
-<div class="mx-auto min-h-screen max-w-2xl bg-gray-50 pb-32" x-data="qrMenu({{ (int) $this->category }}, {{ $open ? 'true' : 'false' }})">
+<div class="mx-auto min-h-screen max-w-2xl bg-gray-50 pb-32" x-data="qrMenu" data-category="{{ (int) $this->category }}">{{-- x-data fixe : s'il changeait à chaque réponse du serveur, le composant serait réinitialisé (page bloquée) --}}
     {{-- En-tête --}}
     <header class="relative overflow-hidden bg-brand-600 px-4 pb-5 text-white {{ $establishment->coverUrl() ? 'pt-28' : 'pt-6' }}">
         @if ($establishment->coverUrl())

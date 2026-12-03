@@ -37,9 +37,8 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 const fcfa = (n) => `${Math.round(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} FCFA`;
 
 document.addEventListener('alpine:init', () => {
-    window.Alpine.data('qrMenu', (initialCategory, open) => ({
-        open,
-        active: initialCategory,
+    window.Alpine.data('qrMenu', () => ({
+        active: null,
         direction: 1,
         indicator: { left: 0, width: 0 },
         product: null,
@@ -56,11 +55,13 @@ document.addEventListener('alpine:init', () => {
         drag: 0,
 
         init() {
+            this.active = Number(this.$el.dataset.category); // lu une seule fois : le serveur peut changer l'attribut ensuite
+            this.lock(); // jamais de page bloquée au démarrage (composant recréé pendant qu'une fiche était ouverte…)
             history.scrollRestoration = 'manual'; // fermer une fenêtre (retour arrière) ne fait pas sauter la page
             this.$nextTick(() => this.moveIndicator(false));
             window.addEventListener('resize', () => this.moveIndicator(false));
             // Bouton « retour » du téléphone : ferme la galerie puis la fiche au lieu de quitter le menu.
-            window.addEventListener('popstate', () => {
+            this._onPopstate = () => {
                 if (this.viewer) {
                     this.viewer = null;
                     this.zoomed = false;
@@ -69,7 +70,12 @@ document.addEventListener('alpine:init', () => {
                     this.drag = 0;
                 }
                 this.lock();
-            });
+            };
+            window.addEventListener('popstate', this._onPopstate);
+        },
+        destroy() {
+            window.removeEventListener('popstate', this._onPopstate);
+            document.documentElement.style.overflow = '';
         },
 
         fcfa,
