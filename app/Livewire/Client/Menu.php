@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\Seat;
 use App\Services\OrderService;
 use App\Support\ClientToken;
+use App\Support\MenuCache;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
@@ -25,63 +26,98 @@ class Menu extends Component
 
     public string $step = 'menu'; // menu | checkout
 
-    // Fiche produit ouverte
-    public ?int $productId = null;
-    /** @var array<int, list<int>> group_id => option ids */
-    public array $selected = [];
-    public int $quantity = 1;
-    public string $note = '';
+    /** Catégorie affichée (une page par catégorie) ; changée côté navigateur, transmise à la requête suivante. */
+    public ?int $category = null;
 
     public ?int $paymentMethodId = null;
     public ?int $cashTendered = null;
 
     public ?string $error = null;
-    public ?string $flash = null;
 
     public function mount(string $token): void
     {
         $this->token = $token;
         $this->clientToken = ClientToken::get();
         abort_unless($this->seat, 404);
+        $wanted = (int) request()->query('cat');
+        $this->category = $this->categories->firstWhere('id', $wanted)?->id ?? $this->categories->first()?->id;
     }
 
     #[Computed]
     public function seat(): ?Seat
     {
-        return Seat::withoutGlobalScopes()->with('diningTable', 'establishment')->where('token', $this->token)->first();
+        return MenuCache::seat($this->token);
     }
 
     #[Computed]
     public function categories()
     {
-        return $this->seat->establishment->categories()->withoutGlobalScopes()
-            ->where('establishment_id', $this->seat->establishment_id)
-            ->with(['products' => fn ($q) => $q->withoutGlobalScopes()->with('optionGroups.options')])
-            ->get()
-            ->filter(fn ($c) => $c->products->isNotEmpty());
+        // En cache : la base peut être sur un autre serveur (voir MenuCache).
+        return MenuCache::remember($this->seat->establishment_id, 'catalogue', function () {
+            $categories = $this->seat->establishment->categories()->withoutGlobalScopes()
+                ->where('establishment_id', $this->seat->establishment_id)
+                ->with(['products' => fn ($q) => $q->withoutGlobalScopes()->with('optionGroups.options')])
+                ->get()
+                ->filter(fn ($c) => $c->products->isNotEmpty())
+                ->values();
+            // Chaque plat connaît sa catégorie (disponibilité) sans nouvelle requête.
+            foreach ($categories as $category) {
+                $category->products->each->setRelation('category', $category->withoutRelations());
+            }
+
+            return $categories;
+        });
+    }
+
+    /** Tous les plats du menu, par identifiant. */
+    #[Computed]
+    public function catalogue()
+    {
+        return $this->categories->flatMap->products->keyBy('id');
     }
 
     #[Computed]
     public function paymentMethods()
     {
-        return PaymentMethod::withoutGlobalScopes()
+        return MenuCache::remember($this->seat->establishment_id, 'payments', fn () => PaymentMethod::withoutGlobalScopes()
             ->where('establishment_id', $this->seat->establishment_id)
-            ->where('active', true)->orderBy('id')->get();
+            ->where('active', true)->orderBy('id')->get());
     }
 
+    /** Données du menu pour la fiche plat et la galerie, affichées sans aller-retour serveur. */
     #[Computed]
-    public function product(): ?Product
+    public function menuData(): array
     {
-        return $this->productId
-            ? Product::withoutGlobalScopes()->with(['optionGroups.options', 'category' => fn ($q) => $q->withoutGlobalScopes()])
-                ->where('establishment_id', $this->seat->establishment_id)->find($this->productId)
-            : null;
+        return $this->catalogue->map(fn (Product $p) => [
+            'id' => $p->id,
+            'name' => $p->name,
+            'description' => $p->description,
+            'price' => $p->price,
+            'old' => $p->discountPercent() ? $p->old_price : null,
+            'discount' => $p->discountPercent(),
+            'photos' => $p->photoUrls(),
+            'orderable' => $p->isOrderable(),
+            'badge' => ! ($p->category?->active ?? true) ? 'Indisponible pour le moment'
+                : (! $p->available ? 'Indisponible' : (! $p->inStock() ? 'Épuisé' : null)),
+            'low' => $p->lowStock(),
+            'groups' => $p->optionGroups->map(fn ($g) => [
+                'id' => $g->id,
+                'name' => $g->name,
+                'min' => $g->min_choices,
+                'max' => $g->max_choices,
+                'options' => $g->options->map(fn ($o) => ['id' => $o->id, 'name' => $o->name, 'extra' => $o->extra_price])->values()->all(),
+            ])->values()->all(),
+        ])->all();
     }
 
     /** Commandes encore en cours de ce client à cette place. */
     #[Computed]
     public function activeOrdersCount(): int
     {
+        if (! MenuCache::clientMayHaveOrders($this->clientToken)) {
+            return 0; // jamais commandé depuis ce téléphone : inutile d'interroger la base
+        }
+
         return Order::withoutGlobalScopes()->where('seat_id', $this->seat->id)
             ->where('client_token', $this->clientToken)
             ->whereIn('status', OrderStatus::active())->count();
@@ -108,8 +144,7 @@ class Menu extends Component
     #[Computed]
     public function cart()
     {
-        $products = Product::withoutGlobalScopes()->with(['optionGroups.options', 'category' => fn ($q) => $q->withoutGlobalScopes()])
-            ->whereIn('id', array_column($this->rawCart(), 'product_id'))->get()->keyBy('id');
+        $products = $this->catalogue;
         $wanted = [];
         foreach ($this->rawCart() as $line) {
             $wanted[$line['product_id']] = ($wanted[$line['product_id']] ?? 0) + $line['quantity'];
@@ -149,73 +184,41 @@ class Menu extends Component
         return $this->cart->sum('quantity');
     }
 
-    public function openProduct(int $id): void
+    /**
+     * Ajout au panier depuis la fiche plat (gérée dans le navigateur) : tout est revérifié ici.
+     *
+     * @param  list<int>  $optionIds
+     * @return array{ok: bool, error?: string, count?: int}
+     */
+    public function addToCart(int $productId, array $optionIds = [], int $quantity = 1, ?string $note = null): array
     {
-        $this->reset('selected', 'note', 'error');
-        $this->quantity = 1;
-        $this->productId = $id;
-        unset($this->product);
-
-        if (! $this->product?->isOrderable()) {
-            $this->closeProduct();
-
-            return;
+        $product = $this->catalogue->get($productId);
+        if (! $product?->isOrderable()) {
+            return ['ok' => false, 'error' => 'Ce plat n’est plus disponible.'];
         }
-        // Présélectionne le premier choix des groupes obligatoires à choix unique.
-        foreach ($this->product->optionGroups as $group) {
-            if ($group->min_choices >= 1 && $group->max_choices == 1 && $group->options->isNotEmpty()) {
-                $this->selected[$group->id] = [$group->options->first()->id];
-            }
-        }
-    }
 
-    public function closeProduct(): void
-    {
-        $this->productId = null;
-        unset($this->product);
-    }
-
-    public function toggleOption(int $groupId, int $optionId): void
-    {
-        $group = $this->product?->optionGroups->firstWhere('id', $groupId);
-        if (! $group) {
-            return;
-        }
-        $current = $this->selected[$groupId] ?? [];
-
-        if ($group->max_choices == 1) {
-            $this->selected[$groupId] = (in_array($optionId, $current) && ! $group->isRequired()) ? [] : [$optionId];
-        } elseif (in_array($optionId, $current)) {
-            $this->selected[$groupId] = array_values(array_diff($current, [$optionId]));
-        } elseif ($group->max_choices == 0 || count($current) < $group->max_choices) {
-            $this->selected[$groupId] = [...$current, $optionId];
-        }
-    }
-
-    public function addToCart(): void
-    {
-        $product = $this->product;
-        if (! $product) {
-            return;
-        }
+        $optionIds = array_values(array_unique(array_map('intval', $optionIds)));
+        $chosen = [];
         foreach ($product->optionGroups as $group) {
-            if (count($this->selected[$group->id] ?? []) < $group->min_choices) {
-                $this->error = "Choisissez « {$group->name} ».";
-
-                return;
+            $ids = array_values(array_intersect($group->options->pluck('id')->all(), $optionIds));
+            if (count($ids) < $group->min_choices) {
+                return ['ok' => false, 'error' => "Choisissez « {$group->name} »."];
             }
+            if ($group->max_choices > 0 && count($ids) > $group->max_choices) {
+                return ['ok' => false, 'error' => "« {$group->name} » : {$group->max_choices} choix au maximum."];
+            }
+            array_push($chosen, ...$ids);
         }
 
-        $quantity = max(1, min(50, $this->quantity));
+        $quantity = max(1, min(50, $quantity));
         if ($product->tracksStock()) {
             $inCart = collect($this->rawCart())->where('product_id', $product->id)->sum('quantity');
             if ($inCart + $quantity > $product->stock) {
                 $left = max(0, $product->stock - $inCart);
-                $this->error = $left > 0
-                    ? "Il ne reste que {$left} portion(s) disponible(s)."
-                    : 'Vous avez déjà tout le stock restant dans votre panier.';
 
-                return;
+                return ['ok' => false, 'error' => $left > 0
+                    ? "Il ne reste que {$left} portion(s) disponible(s)."
+                    : 'Vous avez déjà tout le stock restant dans votre panier.'];
             }
         }
 
@@ -223,13 +226,13 @@ class Menu extends Component
         $cart[] = [
             'key' => Str::random(8),
             'product_id' => $product->id,
-            'option_ids' => array_values(array_merge(...array_values($this->selected ?: [[]]))),
+            'option_ids' => $chosen,
             'quantity' => $quantity,
-            'note' => trim($this->note) ?: null,
+            'note' => mb_substr(trim((string) $note), 0, 150) ?: null,
         ];
         $this->saveCart($cart);
-        $this->closeProduct();
-        $this->flash = $product->name.' ajouté au panier';
+
+        return ['ok' => true, 'count' => $this->cartCount];
     }
 
     public function changeQuantity(string $key, int $delta): void
@@ -237,7 +240,7 @@ class Menu extends Component
         $this->error = null;
         if ($delta > 0) {
             $line = $this->cart->firstWhere('key', $key);
-            $product = $line ? Product::withoutGlobalScopes()->find($line->product_id) : null;
+            $product = $line ? $this->catalogue->get($line->product_id) : null;
             $inCart = $this->cart->where('product_id', $line?->product_id)->sum('quantity');
             if ($product?->tracksStock() && $inCart + $delta > $product->stock) {
                 $this->error = "Il ne reste que {$product->stock} « {$product->name} ».";
@@ -287,6 +290,7 @@ class Menu extends Component
         }
 
         session()->forget($this->cartKey());
+        MenuCache::markClientHasOrders($this->clientToken);
 
         return $this->redirectRoute('client.orders', ['token' => $this->token]);
     }

@@ -15,9 +15,44 @@
     --animate-fade-in: fade-in 0.2s ease-out both;
     --animate-sheet-up: sheet-up 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
     --animate-pop-in: pop-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    --animate-fade-up: fade-up 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    --animate-zoom-in: zoom-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    --animate-page-from-right: page-from-right 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    --animate-page-from-left: page-from-left 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    --animate-ken-burns: ken-burns 14s ease-out both;
+    --animate-bump: bump 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+    --animate-shake: shake 0.4s ease-in-out both;
+    --animate-toast: toast 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) both;
 
     @keyframes fade-in {
         from { opacity: 0; }
+    }
+    @keyframes fade-up {
+        from { opacity: 0; transform: translateY(12px); }
+    }
+    @keyframes zoom-in {
+        from { opacity: 0; transform: scale(0.94); }
+    }
+    @keyframes page-from-right {
+        from { opacity: 0; transform: translateX(36px); }
+    }
+    @keyframes page-from-left {
+        from { opacity: 0; transform: translateX(-36px); }
+    }
+    @keyframes ken-burns {
+        from { transform: scale(1.15); }
+        to { transform: scale(1); }
+    }
+    @keyframes bump {
+        0% { transform: scale(0.6); }
+        60% { transform: scale(1.15); }
+    }
+    @keyframes shake {
+        20%, 60% { transform: translateX(-6px); }
+        40%, 80% { transform: translateX(6px); }
+    }
+    @keyframes toast {
+        from { opacity: 0; transform: translateY(-20px) scale(0.9); }
     }
     @keyframes sheet-up {
         from { opacity: 0; transform: translateY(24px); }
@@ -48,6 +83,31 @@
 }
 
 [x-cloak] { display: none !important; }
+
+/* ---------- Menu client ---------- */
+/* Cartes des plats : apparition en cascade, rejouée à chaque changement de catégorie (display none → block). */
+.card-in {
+    animation: fade-up 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation-delay: calc(var(--i, 0) * 55ms + 80ms);
+}
+/* Fond animé pendant le chargement d'une photo (la photo le recouvre une fois chargée). */
+.shimmer {
+    background: linear-gradient(100deg, #f3f4f6 30%, #e5e7eb 50%, #f3f4f6 70%) 0 0 / 200% 100%;
+    animation: shimmer 1.4s linear infinite;
+}
+@keyframes shimmer {
+    to { background-position: -200% 0; }
+}
+.badge-wiggle { animation: wiggle 2.8s ease-in-out 1s infinite; }
+@keyframes wiggle {
+    0%, 86%, 100% { transform: rotate(0); }
+    90% { transform: rotate(-8deg) scale(1.08); }
+    95% { transform: rotate(6deg) scale(1.08); }
+}
+.tab-indicator { left: 0; transition: transform 0.4s cubic-bezier(0.3, 1.3, 0.5, 1), width 0.4s cubic-bezier(0.3, 1.3, 0.5, 1); }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.add-btn { animation: pop-in 0.4s cubic-bezier(0.3, 1.5, 0.5, 1) backwards; animation-delay: calc(var(--i, 0) * 55ms + 250ms); }
 
 @utility btn {
     @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition duration-150 disabled:opacity-50 cursor-pointer hover:not-disabled:-translate-y-px hover:not-disabled:shadow-md active:not-disabled:translate-y-0 active:not-disabled:scale-[0.97] active:not-disabled:shadow-none;

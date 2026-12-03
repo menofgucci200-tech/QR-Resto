@@ -131,6 +131,22 @@ return [
     |
     */
 
-    'serializable_classes' => false,
+    // Seules les classes du cache du menu client (App\Support\MenuCache) peuvent être recréées.
+    'serializable_classes' => [
+        App\Models\Establishment::class,
+        App\Models\Seat::class,
+        App\Models\DiningTable::class,
+        App\Models\Category::class,
+        App\Models\Product::class,
+        App\Models\OptionGroup::class,
+        App\Models\Option::class,
+        App\Models\PaymentMethod::class,
+        App\Models\ScheduleException::class,
+        Illuminate\Database\Eloquent\Collection::class,
+        Illuminate\Support\Collection::class,
+        Illuminate\Support\Carbon::class,
+        Carbon\Carbon::class,
+        Carbon\CarbonImmutable::class,
+    ],
 
 ];

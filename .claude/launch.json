@@ -6,6 +6,13 @@
       "runtimeExecutable": "php",
       "runtimeArgs": ["artisan", "serve", "--port=8000"],
       "port": 8000
+    },
+    {
+      "name": "qr-resto-8010",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["APP_URL=http://localhost:8010", "php", "artisan", "serve", "--port=8010"],
+      "port": 8010,
+      "autoPort": false
     }
   ]
 }

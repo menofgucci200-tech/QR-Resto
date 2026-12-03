@@ -16,6 +16,7 @@ use App\Models\Product;
 use App\Models\Seat;
 use App\Models\ServiceAssignment;
 use App\Models\User;
+use App\Support\MenuCache;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -183,6 +184,7 @@ class OrderService
                 Product::withoutGlobalScopes()->whereKey($item->product_id)->whereNotNull('stock')->increment('stock', $item->quantity);
             }
         }
+        MenuCache::bump($order->establishment_id); // stock rendu : le menu doit le refléter
     }
 
     /** Mode « par table » : le serveur attribué à cette table pour le service en cours. */

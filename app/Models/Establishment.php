@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\AssignmentMode;
 use App\Support\Branding;
+use App\Support\MenuCache;
 use App\Support\OpeningSchedule;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -13,6 +14,13 @@ use Illuminate\Support\Facades\Storage;
 class Establishment extends Model
 {
     protected $guarded = ['id'];
+
+    protected static function booted(): void
+    {
+        foreach (['saved', 'updated', 'deleted'] as $event) {
+            static::$event(fn (Establishment $e) => MenuCache::bump($e->id));
+        }
+    }
 
     protected function casts(): array
     {
@@ -36,13 +44,14 @@ class Establishment extends Model
 
     public function schedule(): OpeningSchedule
     {
-        $week = OpeningSlot::withoutGlobalScopes()->where('establishment_id', $this->id)
-            ->orderBy('day')->orderBy('opens_at')->get()
-            ->groupBy('day')->map(fn ($slots) => $slots->map(fn ($s) => [$s->opens_at, $s->closes_at])->all())->all();
-        $exceptions = ScheduleException::withoutGlobalScopes()->where('establishment_id', $this->id)
-            ->whereBetween('date', [now()->subDay()->toDateString(), now()->addDays(60)->toDateString()])->get();
-
-        return new OpeningSchedule($week, $exceptions);
+        // Mis en cache (la base peut être distante) ; invalidé à chaque modification des horaires.
+        return new OpeningSchedule(...MenuCache::remember($this->id, 'schedule:'.now()->toDateString(), fn () => [
+            OpeningSlot::withoutGlobalScopes()->where('establishment_id', $this->id)
+                ->orderBy('day')->orderBy('opens_at')->get()
+                ->groupBy('day')->map(fn ($slots) => $slots->map(fn ($s) => [$s->opens_at, $s->closes_at])->all())->all(),
+            ScheduleException::withoutGlobalScopes()->where('establishment_id', $this->id)
+                ->whereBetween('date', [now()->subDay()->toDateString(), now()->addDays(60)->toDateString()])->get(),
+        ]));
     }
 
     // ---------- Identité visuelle ----------

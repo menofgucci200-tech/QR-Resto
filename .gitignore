@@ -33,3 +33,4 @@ Thumbs.db
 # Visuels des restos de démo (marques tierces) : gardés en local, jamais publiés
 /database/seeders/demo/*/
 /deploy/deploy.config
+/deploy/archives/

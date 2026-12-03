@@ -23,6 +23,12 @@ BUILD="$OUT/qr-resto"
 TMPDB="qr_resto_export_$$"
 
 echo "→ Adresse du site : $URL   préfixe des tables : $PREFIX"
+# Les identifiants d'une base déjà en ligne restent valables : on les archive avant de tout régénérer.
+if [[ -f "$OUT/IDENTIFIANTS-DEMO.txt" ]]; then
+  mkdir -p deploy/archives
+  cp "$OUT/IDENTIFIANTS-DEMO.txt" "deploy/archives/IDENTIFIANTS-DEMO-$(date +%Y%m%d-%H%M%S).txt"
+  echo "→ Anciens identifiants archivés dans deploy/archives/ (ce sont eux qui valent si la base en ligne est conservée)."
+fi
 rm -rf "$OUT" && mkdir -p "$BUILD"
 
 # 1. Fichiers du projet (ceux suivis par Git ou non ignorés), sans tests ni outils
@@ -70,10 +76,11 @@ DB_USERNAME=A_COMPLETER
 DB_PASSWORD=A_COMPLETER
 DB_PREFIX=$PREFIX
 
-SESSION_DRIVER=database
+# Fichiers plutôt que base : la base peut être sur un autre serveur (chaque requête = aller-retour réseau)
+SESSION_DRIVER=file
 SESSION_LIFETIME=480
 SESSION_SECURE_COOKIE=true
-CACHE_STORE=database
+CACHE_STORE=file
 QUEUE_CONNECTION=sync
 FILESYSTEM_DISK=local
 # Logos et photos rangés directement dans public/storage (pas besoin de storage:link)
@@ -88,7 +95,7 @@ ADMIN_PASSWORD="$(php -r 'echo rtrim(strtr(base64_encode(random_bytes(12)), "+/"
 mysql -uroot -e "CREATE DATABASE $TMPDB CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 trap 'mysql -uroot -e "DROP DATABASE IF EXISTS $TMPDB" >/dev/null 2>&1 || true' EXIT
 DB_DATABASE="$TMPDB" DB_PREFIX="$PREFIX" APP_ENV=production APP_URL="$URL" \
-DEMO_PASSWORD="$DEMO_PASSWORD" ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+DEMO_PASSWORD="$DEMO_PASSWORD" ADMIN_PASSWORD="$ADMIN_PASSWORD" PUBLIC_DISK_ROOT="$PWD/$BUILD/public/storage" \
   php artisan migrate --force --seed --no-interaction >/dev/null
 
 # Espaces de démo des restaurants prospectés (logos copiés directement dans le paquet)

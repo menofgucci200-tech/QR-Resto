@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToEstablishment;
+use App\Models\Concerns\RefreshesMenuCache;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -10,7 +11,7 @@ use Illuminate\Support\Carbon;
 /** Fermeture (jour férié, congés…) ou ouverture avec horaires spéciaux, pour une date précise. */
 class ScheduleException extends Model
 {
-    use BelongsToEstablishment;
+    use BelongsToEstablishment, RefreshesMenuCache;
 
     public const CLOSED = 'closed';
     public const OPEN = 'open';

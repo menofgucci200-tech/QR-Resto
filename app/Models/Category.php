@@ -3,12 +3,13 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToEstablishment;
+use App\Models\Concerns\RefreshesMenuCache;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Category extends Model
 {
-    use BelongsToEstablishment;
+    use BelongsToEstablishment, RefreshesMenuCache;
 
     protected $guarded = ['id'];
 

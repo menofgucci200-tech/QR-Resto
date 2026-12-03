@@ -3,13 +3,14 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToEstablishment;
+use App\Models\Concerns\RefreshesMenuCache;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class OptionGroup extends Model
 {
-    use BelongsToEstablishment;
+    use BelongsToEstablishment, RefreshesMenuCache;
 
     protected $guarded = ['id'];
 

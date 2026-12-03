@@ -5,10 +5,12 @@ namespace App\Livewire\Manager;
 use App\Models\ActivityLog;
 use App\Models\Category;
 use App\Models\Product;
+use App\Support\MenuCache;
+use App\Support\ProductPhotos;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -29,8 +31,11 @@ class MenuEditor extends Component
     /** null = fermé, 0 = nouveau plat */
     public ?int $editingId = null;
     public array $form = [];
-    public $photo = null;
-    public bool $removePhoto = false;
+    /** Photos du plat dans l'ordre (la première est la principale). « new » : envoyée pendant cette édition. */
+    #[Locked]
+    public array $photos = [];
+    /** Fichiers en cours d'envoi (plusieurs à la fois). */
+    public array $uploads = [];
     /** @var list<array{name:string, required:bool, max:int, options:list<array{name:string, extra:int|string}>}> */
     public array $groups = [];
 
@@ -97,6 +102,7 @@ class MenuEditor extends Component
             foreach ($ids as $i => $categoryId) {
                 Category::whereKey($categoryId)->update(['position' => $i + 1]);
             }
+            MenuCache::bump(auth()->user()->establishment_id); // mise à jour groupée : pas d'événement de modèle
         }
         $this->refreshList();
     }
@@ -161,6 +167,7 @@ class MenuEditor extends Component
             foreach ($ids as $i => $productId) {
                 Product::whereKey($productId)->update(['position' => $i + 1]);
             }
+            MenuCache::bump(auth()->user()->establishment_id);
         }
         $this->refreshList();
     }
@@ -170,10 +177,10 @@ class MenuEditor extends Component
     public function newProduct(int $categoryId): void
     {
         $this->resetValidation();
+        $this->discardNewPhotos();
         $this->editingId = 0;
-        $this->reset('photo', 'removePhoto');
         $this->form = [
-            'category_id' => $categoryId, 'name' => '', 'description' => '', 'price' => '',
+            'category_id' => $categoryId, 'name' => '', 'description' => '', 'price' => '', 'old_price' => '',
             'available' => true, 'track_stock' => false, 'stock' => '',
         ];
         $this->groups = [];
@@ -184,9 +191,11 @@ class MenuEditor extends Component
     {
         $this->resetValidation();
         $product = Product::with('optionGroups.options')->findOrFail($id);
+        $this->discardNewPhotos();
         $this->editingId = $product->id;
-        $this->reset('photo', 'removePhoto');
+        $this->photos = collect($product->photos ?? [])->map(fn ($p) => $p + ['new' => false])->all();
         $this->form = $product->only('category_id', 'name', 'description', 'price', 'available') + [
+            'old_price' => $product->old_price ?? '',
             'track_stock' => $product->tracksStock(),
             'stock' => $product->stock ?? '',
         ];
@@ -221,10 +230,61 @@ class MenuEditor extends Component
         $this->groups[$i]['options'] = array_values($this->groups[$i]['options']);
     }
 
-    public function updatedPhoto(): void
+    // =============== Plats : photos ===============
+
+    public function updatedUploads(): void
     {
-        $this->removePhoto = false;
-        $this->validateOnly('photo', ['photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:3072'], [], ['photo' => 'photo']);
+        $this->validate(['uploads.*' => 'image|mimes:jpg,jpeg,png,webp|max:10240'], [], ['uploads.*' => 'photo']);
+        $establishmentId = auth()->user()->establishment_id;
+        foreach ($this->uploads as $file) {
+            if (count($this->photos) >= ProductPhotos::MAX) {
+                $this->addError('photos', 'Six photos au maximum par plat.');
+                break;
+            }
+            try {
+                $this->photos[] = ProductPhotos::store($file->getRealPath(), $establishmentId) + ['new' => true];
+            } catch (\RuntimeException) {
+                $this->addError('photos', 'Une des images n’a pas pu être lue.');
+            }
+        }
+        $this->uploads = [];
+    }
+
+    public function removePhoto(int $i): void
+    {
+        if (($this->photos[$i]['new'] ?? false) === true) {
+            ProductPhotos::delete([$this->photos[$i]]); // jamais enregistrée : rien ne la référence
+        }
+        unset($this->photos[$i]);
+        $this->photos = array_values($this->photos);
+    }
+
+    public function makeMainPhoto(int $i): void
+    {
+        if (isset($this->photos[$i])) {
+            $photo = $this->photos[$i];
+            unset($this->photos[$i]);
+            $this->photos = [$photo, ...array_values($this->photos)];
+        }
+    }
+
+    public function cancelProduct(): void
+    {
+        $this->discardNewPhotos();
+        $this->editingId = null;
+    }
+
+    /** Supprime les photos envoyées puis abandonnées (fiche fermée sans enregistrer). */
+    private function discardNewPhotos(): void
+    {
+        ProductPhotos::delete(array_filter($this->photos, fn ($p) => $p['new'] ?? false));
+        $this->reset('photos', 'uploads');
+    }
+
+    /** @return list<array{lg: string, sm: string}> */
+    private function photoPaths(): array
+    {
+        return array_map(fn ($p) => ['lg' => $p['lg'], 'sm' => $p['sm']], $this->photos);
     }
 
     public function saveProduct(): void
@@ -234,16 +294,21 @@ class MenuEditor extends Component
             'form.name' => 'required|string|max:80',
             'form.description' => 'nullable|string|max:300',
             'form.price' => 'required|integer|min:0|max:10000000',
+            'form.old_price' => 'nullable|integer|gt:form.price|max:10000000',
             'form.track_stock' => 'boolean',
             'form.stock' => 'exclude_unless:form.track_stock,true|required|integer|min:0|max:100000',
-            'photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:3072',
+            'photos' => 'required|array|min:1|max:'.ProductPhotos::MAX,
             'groups.*.name' => 'required|string|max:60',
             'groups.*.max' => 'required|integer|min:0|max:20',
             'groups.*.options' => 'required|array|min:1',
             'groups.*.options.*.name' => 'required|string|max:60',
             'groups.*.options.*.extra' => 'nullable|integer|min:0',
-        ], [], [
-            'form.name' => 'nom', 'form.price' => 'prix', 'form.stock' => 'stock', 'photo' => 'photo',
+        ], [
+            'photos.required' => 'Ajoutez au moins une photo : les clients choisissent avec les yeux.',
+            'photos.min' => 'Ajoutez au moins une photo : les clients choisissent avec les yeux.',
+            'form.old_price.gt' => 'L’ancien prix doit être plus élevé que le prix actuel.',
+        ], [
+            'form.name' => 'nom', 'form.price' => 'prix', 'form.old_price' => 'ancien prix', 'form.stock' => 'stock',
             'groups.*.name' => 'nom du choix', 'groups.*.options.*.name' => 'nom de l’option', 'groups.*.options' => 'options',
         ]);
 
@@ -255,20 +320,17 @@ class MenuEditor extends Component
                 'name' => trim($this->form['name']),
                 'description' => trim((string) $this->form['description']) ?: null,
                 'price' => (int) $this->form['price'],
+                'old_price' => ($this->form['old_price'] ?? '') === '' ? null : (int) $this->form['old_price'],
+                'photos' => $this->photoPaths(),
                 'available' => (bool) $this->form['available'],
                 'stock' => $this->form['track_stock'] ? (int) $this->form['stock'] : null,
             ];
 
             $product = $this->editingId ? Product::findOrFail($this->editingId) : null;
 
-            if ($this->photo) {
-                $data['photo_path'] = $this->photo->store('products/'.auth()->user()->establishment_id, 'public');
-            } elseif ($this->removePhoto) {
-                $data['photo_path'] = null;
-            }
-            if ($product?->photo_path && array_key_exists('photo_path', $data)) {
-                Storage::disk('public')->delete($product->photo_path);
-            }
+            // Photos retirées pendant l'édition : supprimées du disque.
+            $kept = collect($data['photos'])->pluck('lg')->all();
+            ProductPhotos::delete(collect($product?->photos ?? [])->reject(fn ($p) => in_array($p['lg'] ?? null, $kept, true))->all());
 
             if ($product) {
                 if ($product->price !== $data['price']) {
@@ -284,6 +346,7 @@ class MenuEditor extends Component
 
             // Les commandes gardent une copie des options : on peut recréer les groupes sans risque.
             $product->optionGroups()->delete();
+            MenuCache::bump($product->establishment_id);
             foreach ($this->groups as $g => $group) {
                 $created = $product->optionGroups()->create([
                     'name' => $group['name'],
@@ -298,7 +361,7 @@ class MenuEditor extends Component
         });
 
         $this->editingId = null;
-        $this->reset('photo', 'removePhoto');
+        $this->reset('photos', 'uploads');
         $this->refreshList();
     }
 
@@ -307,9 +370,8 @@ class MenuEditor extends Component
         if ($this->editingId) {
             $product = Product::findOrFail($this->editingId);
             ActivityLog::record('product.deleted', $product, ['name' => $product->name]);
-            if ($product->photo_path) {
-                Storage::disk('public')->delete($product->photo_path);
-            }
+            $this->discardNewPhotos();
+            ProductPhotos::delete($product->photos);
             $product->delete();
         }
         $this->editingId = null;

@@ -7,6 +7,7 @@ use App\Models\OpeningSlot;
 use App\Models\ScheduleException;
 use App\Support\IvorianHolidays;
 use App\Support\OpeningSchedule;
+use App\Support\MenuCache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -79,6 +80,7 @@ class OpeningHours extends Component
     {
         if (! $this->useSchedule) {
             OpeningSlot::query()->delete();
+            MenuCache::bump(auth()->user()->establishment_id);
             ActivityLog::record('establishment.hours_updated', auth()->user()->establishment);
             session()->flash('success', 'Horaires enregistrés : commandes possibles à toute heure.');
 
@@ -108,6 +110,7 @@ class OpeningHours extends Component
                 }
             }
         });
+        MenuCache::bump(auth()->user()->establishment_id); // après validation de la transaction
 
         ActivityLog::record('establishment.hours_updated', auth()->user()->establishment);
         session()->flash('success', 'Horaires enregistrés.');

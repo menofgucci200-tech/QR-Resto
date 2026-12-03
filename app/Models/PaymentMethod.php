@@ -4,11 +4,12 @@ namespace App\Models;
 
 use App\Enums\PaymentType;
 use App\Models\Concerns\BelongsToEstablishment;
+use App\Models\Concerns\RefreshesMenuCache;
 use Illuminate\Database\Eloquent\Model;
 
 class PaymentMethod extends Model
 {
-    use BelongsToEstablishment;
+    use BelongsToEstablishment, RefreshesMenuCache;
 
     protected $guarded = ['id'];
 

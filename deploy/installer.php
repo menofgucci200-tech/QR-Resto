@@ -7,6 +7,7 @@
  *   - extraire le zip par lots (pas de délai dépassé, même avec ~9 000 fichiers) ;
  *   - installer le .htaccess qui renvoie tout vers public/ ;
  *   - importer les tables qrr_… (refuse toute instruction visant une autre table) ;
+ *   - lancer les migrations, ou régénérer le menu de démo d'un restaurant (liste fermée de commandes) ;
  *   - supprimer une ancienne installation mise de côté, puis se supprimer lui-même.
  *
  * Utilisation à la main : https://votre-sous-domaine/installer.php?cle=LA_CLE (page avec boutons et vérifications).
@@ -101,6 +102,10 @@ try {
             if ($relative === '' || preg_match('#(^|/)\.\.(/|$)#', $relative)) {
                 continue;
             }
+            // Mise à jour : les fichiers publics (logos, photos) du site en ligne correspondent à SA base, on n'y touche pas.
+            if (! empty($_POST['garder_fichiers_publics']) && str_starts_with($relative, 'public/storage/')) {
+                continue;
+            }
             $target = "$dir/$relative";
             if (str_ends_with($relative, '/')) {
                 is_dir($target) || @mkdir($target, 0755, true);
@@ -185,6 +190,28 @@ try {
         $fini = supprimerDossier("$dir/$nom", $debut);
         $reponse = ['fini' => $fini];
         $messages[] = ['ok', $fini ? "$nom supprimé." : "Suppression de $nom en cours : relancez."];
+    }
+
+    // Commandes Laravel autorisées (liste fermée) : migrations, et menus de démo d'un restaurant à la fois.
+    if ($action === 'migrer' || $action === 'menus-demo') {
+        if ($prefix === '') {
+            throw new RuntimeException('DB_PREFIX vide dans .env : commande refusée.');
+        }
+        if ($action === 'menus-demo' && ! preg_match('/^[a-z0-9-]+$/', $slug = (string) ($_POST['slug'] ?? ''))) {
+            throw new RuntimeException('Restaurant invalide.');
+        }
+        require "$dir/vendor/autoload.php";
+        $app = require "$dir/bootstrap/app.php";
+        $kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
+        $code = $action === 'migrer'
+            ? $kernel->call('migrate', ['--force' => true])
+            : $kernel->call('demo:menus', ['slugs' => [$slug]]);
+        $sortie = trim($kernel->output());
+        if ($code !== 0) {
+            throw new RuntimeException("Échec ($code) : ".mb_substr($sortie, -600));
+        }
+        $reponse = ['fini' => true, 'sortie' => $sortie];
+        $messages[] = ['ok', $sortie ?: 'Terminé.'];
     }
 
     if ($action === 'vider-cache') {

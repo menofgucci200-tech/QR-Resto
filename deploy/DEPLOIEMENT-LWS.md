@@ -10,6 +10,8 @@ QR Resto utilise la **même base MySQL** que Presslink, mais :
 
 > ⚠️ N'utilisez jamais « Vider » ou « Supprimer » sur la base dans phpMyAdmin : cela effacerait aussi Presslink.
 
+> ⚠️ Gardez la base **chez LWS**, sur le même serveur que le site. Une base Hostinger (située aux États-Unis) ajoutait environ 200 ms à chaque requête, soit 1 à 3 secondes par clic. Sur place, une requête prend environ 0,5 ms.
+
 ---
 
 ## 1. Préparer le paquet (sur votre Mac)
@@ -113,6 +115,12 @@ Après la présentation, changez les mots de passe (Gérant → **Personnel**).
 ---
 
 ## Mettre à jour le site plus tard
+
+**Méthode automatique** : `./deploy/preparer-lws.sh https://resto.votre-domaine.com` puis `./deploy/deployer-lws.sh`. Sur un site déjà installé, le script garde `.env`, la base et `public/storage/`, puis lance les nouvelles migrations tout seul (après une minute d'attente : PHP garde l'ancien code en cache jusqu'à 60 s).
+
+Pour remettre à jour les **menus de démo** (plats, prix, photos des restaurants prospectés) : `./deploy/deployer-lws.sh --menus-demo`. Les photos de `database/seeders/demo/photos/` (hors Git, voir `CREDITS.md`) sont envoyées, puis chaque menu de démo est recréé. Les comptes, mots de passe, tables et QR codes ne changent pas, mais **les plats de ces établissements sont remplacés** : ne l'utilisez plus une fois qu'un vrai restaurant gère son menu.
+
+**Méthode manuelle** :
 
 1. Relancez `./deploy/preparer-lws.sh https://resto.votre-domaine.com`.
 2. Envoyez et extrayez le nouveau `qr-resto.zip` **en conservant** votre `.env` et le dossier `public/storage/` (logos et photos).

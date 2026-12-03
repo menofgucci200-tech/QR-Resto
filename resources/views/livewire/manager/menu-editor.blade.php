@@ -32,7 +32,7 @@
                 @forelse ($category->products as $product)
                     @php $soldOut = $product->tracksStock() && $product->stock === 0; @endphp
                     <div wire:key="prod-{{ $product->id }}" class="flex flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-gray-50 sm:flex-nowrap">
-                        <button wire:click="editProduct({{ $product->id }})" class="group flex min-w-0 flex-1 items-center gap-3 text-left">
+                        <button wire:click="editProduct({{ $product->id }})" class="group flex min-w-0 flex-1 basis-full items-center gap-3 text-left sm:basis-auto">
                             @if ($product->photoUrl())
                                 <img src="{{ $product->photoUrl() }}" class="h-14 w-14 shrink-0 rounded-xl object-cover transition duration-300 group-hover:scale-105" alt="">
                             @else
@@ -41,6 +41,8 @@
                             <div class="min-w-0">
                                 <div class="truncate font-medium {{ $product->available ? '' : 'text-gray-400 line-through' }}">{{ $product->name }}</div>
                                 <div class="truncate text-sm text-gray-500">@fcfa($product->price)
+                                    @if ($product->discountPercent())<span class="ml-1 rounded bg-red-100 px-1 text-xs font-semibold text-red-700">−{{ $product->discountPercent() }} %</span>@endif
+                                    @if (count($product->photos ?? []) > 1)<span class="ml-1 text-xs text-gray-400">· {{ count($product->photos) }} photos</span>@endif
                                     @if ($product->optionGroups->isNotEmpty()) · {{ $product->optionGroups->pluck('name')->implode(', ') }} @endif</div>
                             </div>
                         </button>
@@ -103,33 +105,47 @@
 
     {{-- Fenêtre plat --}}
     @if ($editingId !== null)
-        <div class="animate-fade-in fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" wire:click.self="$set('editingId', null)">
+        <div class="animate-fade-in fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" wire:click.self="cancelProduct">
             <form wire:submit="saveProduct" class="animate-sheet-up max-h-[92vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl">
                 <h3 class="text-lg font-bold">{{ $editingId ? 'Modifier le plat' : 'Nouveau plat' }}</h3>
 
-                {{-- Photo --}}
-                @php
-                    $current = $this->editingProduct?->photoUrl();
-                    $preview = $photo && ! $errors->has('photo') ? $photo->temporaryUrl() : ($removePhoto ? null : $current);
-                @endphp
-                <div class="flex items-center gap-4">
-                    @if ($preview)
-                        <img src="{{ $preview }}" class="h-24 w-24 rounded-2xl object-cover" alt="Photo du plat">
-                    @else
-                        <div class="flex h-24 w-24 items-center justify-center rounded-2xl border-2 border-dashed border-gray-300 text-xs text-gray-400">Aucune photo</div>
-                    @endif
-                    <div class="space-y-2">
-                        <label class="btn-secondary btn-sm cursor-pointer">
-                            {{ $preview ? 'Changer la photo' : 'Ajouter une photo' }}
-                            <input type="file" wire:model="photo" accept="image/jpeg,image/png,image/webp" class="hidden">
-                        </label>
-                        @if ($preview)
-                            <button type="button" wire:click="$set('photo', null); $set('removePhoto', true)" class="block text-xs text-red-600">Retirer la photo</button>
+                {{-- Photos --}}
+                <div>
+                    <div class="mb-2 flex items-center justify-between">
+                        <span class="font-semibold">Photos <span class="text-xs font-normal text-gray-500">(1 minimum, {{ \App\Support\ProductPhotos::MAX }} maximum)</span></span>
+                        @if (count($photos) < \App\Support\ProductPhotos::MAX)
+                            <label class="btn-secondary btn-sm cursor-pointer">
+                                + Ajouter des photos
+                                <input type="file" wire:model="uploads" multiple accept="image/jpeg,image/png,image/webp" class="hidden">
+                            </label>
                         @endif
-                        <div wire:loading wire:target="photo" class="text-xs text-gray-500">Envoi de la photo…</div>
-                        <p class="text-xs text-gray-400">JPG, PNG ou WebP, 3 Mo max.</p>
-                        @error('photo')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
                     </div>
+                    <div class="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                        @foreach ($photos as $i => $p)
+                            <div wire:key="ph-{{ md5($p['lg']) }}" class="animate-pop-in group relative aspect-square overflow-hidden rounded-2xl bg-gray-100">
+                                <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($p['sm']) }}" class="h-full w-full object-cover transition duration-300 group-hover:scale-105" alt="">
+                                @if ($i === 0)
+                                    <span class="absolute left-1.5 top-1.5 rounded-full bg-brand-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow">Principale</span>
+                                @else
+                                    <button type="button" wire:click="makeMainPhoto({{ $i }})" class="absolute left-1.5 top-1.5 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-gray-700 shadow transition hover:bg-white" title="Mettre en photo principale">☆ 1re</button>
+                                @endif
+                                <button type="button" wire:click="removePhoto({{ $i }})" class="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-sm text-white transition hover:bg-red-600" aria-label="Retirer">×</button>
+                            </div>
+                        @endforeach
+                        <div wire:loading.flex wire:target="uploads" class="aspect-square items-center justify-center rounded-2xl border-2 border-dashed border-brand-200 bg-brand-50 text-xs text-brand-700">
+                            <span class="animate-pulse">Envoi…</span>
+                        </div>
+                        @if (! $photos)
+                            <label wire:loading.remove wire:target="uploads" class="col-span-3 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-gray-300 py-6 text-sm text-gray-500 transition hover:border-brand-400 hover:bg-brand-50 sm:col-span-4">
+                                <span class="text-2xl">📷</span>
+                                Ajoutez une ou plusieurs photos du plat
+                                <input type="file" wire:model="uploads" multiple accept="image/jpeg,image/png,image/webp" class="hidden">
+                            </label>
+                        @endif
+                    </div>
+                    <p class="mt-1 text-xs text-gray-400">JPG, PNG ou WebP, 10 Mo max par photo. Elles sont redimensionnées automatiquement.</p>
+                    @error('photos')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+                    @error('uploads.*')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
                 </div>
 
                 <div class="grid gap-3 sm:grid-cols-2">
@@ -142,6 +158,11 @@
                         <label class="label">Prix (FCFA)</label>
                         <input type="number" min="0" step="50" wire:model="form.price" class="input">
                         @error('form.price')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+                    </div>
+                    <div>
+                        <label class="label">Ancien prix <span class="font-normal text-gray-400">(promo, facultatif)</span></label>
+                        <input type="number" min="0" step="50" wire:model="form.old_price" class="input" placeholder="Affiché barré">
+                        @error('form.old_price')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
                     </div>
                     <div>
                         <label class="label">Catégorie</label>
@@ -204,8 +225,8 @@
                     @if ($editingId)
                         <button type="button" wire:click="deleteProduct" wire:confirm="Supprimer ce plat ?" class="btn-secondary text-red-600">Supprimer</button>
                     @endif
-                    <button type="button" wire:click="$set('editingId', null)" class="btn-secondary ml-auto">Annuler</button>
-                    <button class="btn-primary" wire:loading.attr="disabled" wire:target="saveProduct, photo">Enregistrer</button>
+                    <button type="button" wire:click="cancelProduct" class="btn-secondary ml-auto">Annuler</button>
+                    <button class="btn-primary" wire:loading.attr="disabled" wire:target="saveProduct, uploads">Enregistrer</button>
                 </div>
             </form>
         </div>

@@ -4,6 +4,7 @@
 #
 #   ./deploy/preparer-lws.sh https://qr.presslink.org   # 1. prépare deploy/sortie/ (zip, SQL, .env, identifiants)
 #   ./deploy/deployer-lws.sh                            # 2. envoie et installe
+#   ./deploy/deployer-lws.sh --menus-demo               #    idem, puis recrée les menus de démo (plats + photos) en ligne
 #
 # Ce que fait ce script :
 #   - dépose deploy/installer.php (protégé par une clé à usage unique) dans le dossier du sous-domaine ;
@@ -11,12 +12,23 @@
 #   - crée le .env si absent, avec les identifiants de base repris du .env de Presslink (jamais affichés) ;
 #   - envoie le zip, le fait extraire par lots sur le serveur, installe le .htaccess racine ;
 #   - importe les tables qrr_… SEULEMENT si elles n'existent pas encore (les données en ligne ne sont jamais écrasées) ;
+#   - sur un site déjà installé : garde ses fichiers public/storage (logos, photos) et lance les migrations ;
+#   - avec --menus-demo : envoie database/seeders/demo/photos puis lance « demo:menus » restaurant par restaurant
+#     (remplace les menus des établissements de démo : à ne pas utiliser si un vrai restaurant a modifié le sien) ;
 #   - supprime l'installateur, le zip et le SQL, puis vérifie que le site répond.
 #
 # Accès SFTP : deploy/deploy.config (ignoré par Git, voir deploy.config.example).
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+MENUS_DEMO=0
+for arg in "$@"; do
+  case "$arg" in
+    --menus-demo) MENUS_DEMO=1 ;;
+    *) echo "Option inconnue : $arg" >&2; exit 1 ;;
+  esac
+done
 
 CONFIG=deploy/deploy.config
 OUT=deploy/sortie
@@ -63,6 +75,8 @@ lftp_run "rm -f $REMOTE_DIR/installer.php; put '$TMP/installer.php' -o $REMOTE_D
 trap 'lftp_run "rm -f $REMOTE_DIR/$AGENT;" >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
 etat="$(agent etat)" || exit 1
 echo "  PHP $(json "$etat" php) · tables qrr_ en ligne : $(json "$etat" tables)"
+MISE_A_JOUR=0
+[[ "$(json "$etat" tables)" -ge 20 ]] && MISE_A_JOUR=1
 
 ANCIEN=""
 if ! remote_exists "$REMOTE_DIR/artisan"; then
@@ -96,7 +110,7 @@ lftp_run "put '$OUT/qr-resto.zip' -o $REMOTE_DIR/qr-resto.zip; put '$OUT/qr-rest
 log "Extraction sur le serveur"
 depuis=0
 while :; do
-  r="$(agent extraire "depuis=$depuis")" || exit 1
+  r="$(agent extraire "depuis=$depuis&garder_fichiers_publics=$MISE_A_JOUR")" || exit 1
   depuis="$(json "$r" suivant)"
   echo "  $depuis / $(json "$r" total) fichiers"
   [[ "$(json "$r" fini)" == 1 ]] && break
@@ -110,6 +124,26 @@ else
   log "Import des tables qrr_ (les tables de Presslink ne sont pas touchées)"
   r="$(agent importer)" || exit 1
   echo "  $(json "$r" tables) tables créées."
+fi
+
+if [[ "$MISE_A_JOUR" == 1 ]]; then
+  # PHP garde le code compilé en cache jusqu'à 60 s (opcache) : on attend que les nouveaux fichiers soient pris en compte.
+  log "Migrations de la base (après 65 s, le temps que PHP voie le nouveau code)"
+  sleep 65
+  agent vider-cache >/dev/null
+  r="$(agent migrer)" || exit 1
+  json "$r" sortie | sed 's/^/  /'
+fi
+
+if [[ "$MENUS_DEMO" == 1 ]]; then
+  log "Photos des menus de démo"
+  lftp_run "mirror -R --only-newer --no-perms database/seeders/demo/photos $REMOTE_DIR/database/seeders/demo/photos;" >/dev/null
+  echo "  $(ls database/seeders/demo/photos/*.jpg | wc -l | tr -d ' ') photos à jour sur le serveur."
+  log "Menus de démo"
+  for slug in $(php -r 'require "vendor/autoload.php"; echo implode(" ", array_keys(Database\Seeders\DemoMenus::all()));'); do
+    r="$(agent menus-demo "slug=$slug")" || exit 1
+    json "$r" sortie | sed 's/^/  /'
+  done
 fi
 
 if [[ -n "$ANCIEN" ]]; then
